@@ -5,8 +5,7 @@
 # modules and for both machines (D2), the tests of the root on wazero, and the
 # tests in Chrome with chromedp, built by Go and by TinyGo (D5, D6).
 #
-# The ubuntu-latest runner has Chrome. The workflow is the one of sqlite3wasm,
-# and it has not run for this repository yet, so read the first run closely.
+# The ubuntu-latest runner has Chrome. The workflow is the one of sqlite3wasm.
 name: Test
 
 on:

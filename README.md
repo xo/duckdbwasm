@@ -13,12 +13,15 @@
 
 [![Unit Tests][duckdbwasm-ci-status]][duckdbwasm-ci]
 [![Go Reference][goref-duckdbwasm-status]][goref-duckdbwasm]
+[![Releases][release-status]][releases]
 [![Discord Discussion][discord-status]][discord]
 
 [duckdbwasm-ci]: https://github.com/xo/duckdbwasm/actions/workflows/test.yml "Test CI"
 [duckdbwasm-ci-status]: https://github.com/xo/duckdbwasm/actions/workflows/test.yml/badge.svg "Test CI"
 [goref-duckdbwasm]: https://pkg.go.dev/github.com/xo/duckdbwasm "Go Reference"
 [goref-duckdbwasm-status]: https://pkg.go.dev/badge/github.com/xo/duckdbwasm.svg "Go Reference"
+[release-status]: https://img.shields.io/github/v/release/xo/duckdbwasm?display_name=tag "Latest Release"
+[releases]: https://github.com/xo/duckdbwasm/releases "Releases"
 [discord]: https://discord.gg/WDWAgXwJqN "Discord Discussion"
 [discord-status]: https://img.shields.io/discord/829150509658013727.svg?label=Discord&logo=Discord&colorB=7289da&style=flat-square "Discord Discussion"
 

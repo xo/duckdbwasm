@@ -12,12 +12,13 @@ Where the work stands, so that a session that ended can resume.
   2.0.1 with zig 0.17.1, and the driver runs it on wazero and in Chrome. Every
   test of `driver_test.go` passes in both places, and `cmd/demo` passes when Go
   and TinyGo build it.
+- 2026-12-11: v0.1.0 is on GitHub and on the Go module proxy. The first run of
+  CI passed all three jobs, and the tests in Chrome and both demos ran. `dburl`
+  v0.60.0 names this driver for the scheme `duckdbwasm`.
 
 ## Not done
 
-- Nothing is committed. The maintainers review the first version first.
-- The repository is not on GitHub, and CI has not run.
-- `docs/BACKLOG.md` lists the rest.
+- `docs/BACKLOG.md` lists the work that is not done.
 
 ## Found on the way
 
