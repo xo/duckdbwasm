@@ -1,0 +1,44 @@
+# Progress
+
+Where the work stands, so that a session that ended can resume.
+
+## Done
+
+- 2026-12-11: A prototype answered whether the official DuckDB-Wasm build can
+  be used. It cannot, and the project builds DuckDB with zig (D3). The npm
+  package `@duckdb/duckdb-wasm` imports 405 functions that only its own
+  JavaScript gives, and wazero cannot run it.
+- 2026-12-11: The first version of the driver. `wasm/build.sh` builds DuckDB
+  2.0.1 with zig 0.17.1, and the driver runs it on wazero and in Chrome. Every
+  test of `driver_test.go` passes in both places, and `cmd/demo` passes when Go
+  and TinyGo build it.
+
+## Not done
+
+- Nothing is committed. The maintainers review the first version first.
+- The repository is not on GitHub, and CI has not run.
+- `docs/BACKLOG.md` lists the rest.
+
+## Found on the way
+
+- The compiler of wazero v1.12.0 runs exceptions wrong. A query that throws
+  inside the binder of DuckDB frees a bad pointer and traps. The interpreter
+  of wazero runs the same module correctly, and starts in about 2 seconds,
+  against 9 seconds for the compiler (D9).
+- The first build of DuckDB with 12 jobs used over 10 GB of memory and was
+  stopped. `build.sh` runs 6.
+- In Chrome, a count over a cross join of 10 billion rows takes under a
+  second, so a query that tests a deadline must be larger than that.
+- wasm2go cannot translate the module yet. It reads only the older form of
+  the exception instructions (`try`, `catch`, `delegate`), and not `try_table`.
+  A module built with `-wasm-use-legacy-eh=true` gets further, and then fails
+  its SSA check. The smallest module that fails holds a `try` whose
+  `catch_all` does `rethrow`, inside a `catch` of a tag. C++ emits that for
+  each handler with cleanup code. The fix is goccy/wasm2go#153. With it, the
+  translation gets past that function, and then needs more than 10 GB of
+  memory, so it did not finish here.
+- On wazero, the driver is 44 to 290 times slower than `duckdb-go` with one
+  thread, on an AMD Ryzen 9 9950X. Opening a database takes 1.3 s against
+  13 ms, a sum over a million rows takes 230 ms against 0.9 ms, and a scan of
+  100,000 rows takes 815 ms against 12 ms. That is the interpreter of wazero
+  (D9), and it is why that build is for the tests only.

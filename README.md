@@ -1,0 +1,163 @@
+<div align="center">
+  <a href="#about" title="About">About</a> |
+  <a href="#installing" title="Installing">Installing</a> |
+  <a href="#using" title="Using">Using</a> |
+  <a href="#how-it-works" title="How it works">How it works</a> |
+  <a href="#testing" title="Testing">Testing</a> |
+  <a href="#documents" title="Documents">Documents</a> |
+  <a href="#related-projects" title="Related projects">Related projects</a> |
+  <a href="#contributing" title="Contributing">Contributing</a>
+</div>
+
+<br/>
+
+[![Unit Tests][duckdbwasm-ci-status]][duckdbwasm-ci]
+[![Go Reference][goref-duckdbwasm-status]][goref-duckdbwasm]
+[![Discord Discussion][discord-status]][discord]
+
+[duckdbwasm-ci]: https://github.com/xo/duckdbwasm/actions/workflows/test.yml "Test CI"
+[duckdbwasm-ci-status]: https://github.com/xo/duckdbwasm/actions/workflows/test.yml/badge.svg "Test CI"
+[goref-duckdbwasm]: https://pkg.go.dev/github.com/xo/duckdbwasm "Go Reference"
+[goref-duckdbwasm-status]: https://pkg.go.dev/badge/github.com/xo/duckdbwasm.svg "Go Reference"
+[discord]: https://discord.gg/WDWAgXwJqN "Discord Discussion"
+[discord-status]: https://img.shields.io/discord/829150509658013727.svg?label=Discord&logo=Discord&colorB=7289da&style=flat-square "Discord Discussion"
+
+# About
+
+`duckdbwasm` is a `database/sql` driver for [DuckDB][duckdb] that needs no
+cgo. DuckDB is built for WebAssembly with [zig][zig] and embedded in the
+package.
+
+It is made for Go programs that run in a web browser. In a program built with
+`GOOS=js GOARCH=wasm`, the WebAssembly engine of the browser runs DuckDB next
+to the Go program. No WebAssembly runs inside other WebAssembly. The first
+user is an interactive tutorial for [`usql`][usql] on
+[`usql-site`][usql-site].
+
+On every other target, [wazero][wazero] runs the same module inside the Go
+program, with its interpreter. That build exists so that `go test ./...` runs
+on any computer. It is slow, and it is not meant for production. For DuckDB in
+a Go program outside a browser, use [`duckdb-go`][duckdb-go].
+
+The module holds the extensions `core_functions`, `json` and `parquet`. It is
+37 MB, and 9.1 MB with gzip.
+
+# Installing
+
+```sh
+go get github.com/xo/duckdbwasm
+```
+
+The only dependency is wazero, and a browser build does not link it. You need
+neither zig nor a C compiler. The built module is in the repository.
+
+# Using
+
+```go
+import (
+	"database/sql"
+
+	_ "github.com/xo/duckdbwasm"
+)
+
+db, err := sql.Open("duckdbwasm", "")
+```
+
+Every database is in memory, and every connection of one `sql.DB` uses the
+same database. The data source name can start with the scheme `duckdbwasm:`
+and a name, which names nothing on disk. Each key of the query is a
+configuration option of DuckDB:
+
+```text
+duckdbwasm:tutorial?default_order=desc
+```
+
+Placeholders are `?` or `$1`. A query can hold more than one statement. The
+statements before the last one run with no arguments, and the arguments bind
+to the last one. An error from DuckDB is a `*duckdbwasm.Error` with its kind,
+and `errors.Is(err, duckdbwasm.ErrConstraint)` tests the kind. DuckDB has no
+row id for an INSERT, so `LastInsertId` returns an error. Use `RETURNING`.
+[`docs/INTERFACES.md`](docs/INTERFACES.md) has the mapping of types.
+
+`Conn.AutoCommit` says whether the connection is outside a transaction, and
+`Conn.Version` returns the release of DuckDB. Reach them through
+`sql.Conn.Raw`.
+
+A context with a deadline stops a long statement, in a browser too. Do not
+open the first connection from a function that JavaScript calls, such as an
+event handler, because it waits for the browser to compile the module.
+
+# How it works
+
+`wasm/duckdb.wasm` is DuckDB with a small C++ layer, `wasm/xo.cpp`, over the C
+API of DuckDB. zig builds it with the standard exception instructions of
+WebAssembly, which every current browser and wazero run. The module imports
+two functions of `xo.cpp` and the WASI functions of the C library. The driver
+gives these from Go on wazero and from JavaScript in a browser. No file
+system exists.
+
+The driver reaches the module through one of two files, chosen by the `js`
+build tag. `machine_wazero.go` calls it with wazero. `machine_js.go` compiles
+the embedded module with `WebAssembly.compile` and calls it with `syscall/js`.
+The rest of the driver is the same for both. One call and one copy move a
+chunk of up to 2048 rows. [`docs/WASM.md`](docs/WASM.md) has the build, the
+flags, the imports and the exports.
+
+# Testing
+
+```bash
+go test ./...
+cd test && go test ./...
+```
+
+The first command runs the tests on wazero. The second runs the same tests in
+headless Chrome with [chromedp][chromedp], and runs a small program built by Go
+and by TinyGo in Chrome. [`docs/TESTING.md`](docs/TESTING.md) has the details.
+
+# Documents
+
+| To do this | Read |
+| --- | --- |
+| Build the module, or change a flag, an import or an export | [`docs/WASM.md`](docs/WASM.md) |
+| Run the tests, on wazero or in a browser | [`docs/TESTING.md`](docs/TESTING.md) |
+| See which interfaces the driver implements and how it maps types | [`docs/INTERFACES.md`](docs/INTERFACES.md) |
+| Find out why something is the way it is | [`docs/decisions/README.md`](docs/decisions/README.md) |
+| Find work that is known and not done | [`docs/BACKLOG.md`](docs/BACKLOG.md) |
+| See where the work stands | [`docs/PROGRESS.md`](docs/PROGRESS.md) |
+
+There are 11 decisions so far.
+
+# Related projects
+
+- [`usql`][usql] is a universal command line client for SQL databases. It is
+  the program that the browser tutorial runs.
+- [`usql-site`][usql-site] is the website of `usql`, which will hold the
+  tutorial.
+- [`sqlite3wasm`][sqlite3wasm] is the same kind of driver for SQLite, and this
+  driver follows its layout.
+- [`dburl`][dburl] parses database URLs for `usql`.
+- [`dbimp`][dbimp] holds the `xo` drivers for databases with an HTTP
+  interface.
+- [`duckdb-go`][duckdb-go] is the official Go driver of DuckDB, with cgo.
+- [DuckDB-Wasm][duckdb-wasm] is the official WebAssembly build of DuckDB for
+  JavaScript. D3 says why this driver does not use it.
+- [wazero][wazero] runs WebAssembly in Go with no cgo.
+- [zig][zig] builds the module.
+- [chromedp][chromedp] drives Chrome for the browser tests.
+
+# Contributing
+
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md). Ask
+questions on [Discord][discord].
+
+[duckdb]: https://duckdb.org
+[duckdb-go]: https://github.com/duckdb/duckdb-go
+[duckdb-wasm]: https://github.com/duckdb/duckdb-wasm
+[zig]: https://ziglang.org
+[wazero]: https://wazero.io
+[chromedp]: https://github.com/chromedp/chromedp
+[usql]: https://github.com/xo/usql
+[usql-site]: https://github.com/xo/usql-site
+[sqlite3wasm]: https://github.com/xo/sqlite3wasm
+[dburl]: https://github.com/xo/dburl
+[dbimp]: https://github.com/xo/dbimp

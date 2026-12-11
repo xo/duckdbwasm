@@ -1,0 +1,11 @@
+# Everything this repository ignores, in one file.
+
+# The Claude Code permissions of one person. The shared .claude/settings.json
+# is not ignored, because a setting that belongs to the project is committed.
+.claude/settings.local.json
+
+# The DuckDB source and build, if somebody points DUCKDBWASM_CACHE into the
+# working tree. wasm/build.sh downloads and builds them, and only the built
+# module is committed (D3).
+/wasm/duckdb-*
+/wasm/build-*
