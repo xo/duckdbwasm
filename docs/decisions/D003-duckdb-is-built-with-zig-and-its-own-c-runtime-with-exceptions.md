@@ -1,6 +1,6 @@
 # D3. DuckDB is built with zig and its own C++ runtime with exceptions
 
-Status: Decided.
+Status: Decided. Amended by D13.
 
 `wasm/build.sh` downloads the source of a DuckDB release and builds it with
 zig for `wasm32-wasi`, with no Emscripten. DuckDB runs on one thread, loads no

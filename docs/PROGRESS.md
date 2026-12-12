@@ -15,6 +15,12 @@ Where the work stands, so that a session that ended can resume.
 - 2026-12-11: v0.1.0 is on GitHub and on the Go module proxy. The first run of
   CI passed all three jobs, and the tests in Chrome and both demos ran. `dburl`
   v0.60.0 names this driver for the scheme `duckdbwasm`.
+- 2026-12-12: A browser build fetches the module at the first open and checks
+  its SHA-256, so the module is not in the Go program (D13). `SetLoader` and
+  `SetSaver` connect a database to a file, through a file system in memory in
+  `xo.cpp` (D12). The `usql` session asked for both for the demo on
+  `usql-site`, and the maintainers chose the design. `sqlite3wasm` has the
+  same two changes.
 
 ## Not done
 

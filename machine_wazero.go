@@ -5,6 +5,7 @@ package duckdbwasm
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"fmt"
 	"math"
 	"sync"
@@ -26,6 +27,12 @@ import (
 // engine is the wazero state that every machine shares: one runtime, with
 // the host modules and the compiled module. Each machine is an instance of
 // that module.
+// wasmModule is DuckDB and wasm/xo.cpp, built by wasm/build.sh with zig.
+// Only this build embeds it. A browser build fetches it (D13).
+//
+//go:embed wasm/duckdb.wasm
+var wasmModule []byte
+
 var engine struct {
 	once     sync.Once
 	rt       wazero.Runtime
@@ -48,6 +55,10 @@ const (
 // process.
 func setup(ctx context.Context) error {
 	engine.once.Do(func() {
+		if err := checkModule(wasmModule); err != nil {
+			engine.err = fmt.Errorf("checking the embedded module: %w", err)
+			return
+		}
 		cfg := wazero.NewRuntimeConfigInterpreter().
 			WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling)
 		// The runtime lives as long as the process, so it gets a context of

@@ -28,7 +28,8 @@
 # About
 
 `duckdbwasm` is a `database/sql` driver for [DuckDB][duckdb] that needs no
-cgo. DuckDB is built for WebAssembly with [zig][zig] and embedded in the
+cgo. DuckDB is built for WebAssembly with [zig][zig]. A browser build fetches
+the module at the first open, and every other build embeds it in the
 package.
 
 It is made for Go programs that run in a web browser. In a program built with
@@ -54,6 +55,20 @@ go get github.com/xo/duckdbwasm
 The only dependency is wazero, and a browser build does not link it. You need
 neither zig nor a C compiler. The built module is in the repository.
 
+A program built for a browser fetches the module from the URL `duckdb.wasm`,
+relative to the page, at the first open. Copy the module of the version that
+`go.mod` requires beside the page:
+
+```sh
+cp "$(go list -m -f '{{.Dir}}' github.com/xo/duckdbwasm)/wasm/duckdb.wasm" site/
+```
+
+To fetch it from another URL, call `duckdbwasm.SetModuleURL(url)` from `main`
+before the first open. The driver checks the SHA-256 of the module before it
+runs it, so a module of another version fails the open with `ErrChecksum`. A
+fetch that fails returns `ErrFetch` and the URL. Serve the module with gzip,
+which makes it 9.1 MB.
+
 # Using
 
 ```go
@@ -68,8 +83,7 @@ db, err := sql.Open("duckdbwasm", "")
 
 Every database is in memory, and every connection of one `sql.DB` uses the
 same database. The data source name can start with the scheme `duckdbwasm:`
-and a name, which names nothing on disk. Each key of the query is a
-configuration option of DuckDB:
+and a name. Each key of the query is a configuration option of DuckDB:
 
 ```text
 duckdbwasm:tutorial?default_order=desc
@@ -82,13 +96,30 @@ and `errors.Is(err, duckdbwasm.ErrConstraint)` tests the kind. DuckDB has no
 row id for an INSERT, so `LastInsertId` returns an error. Use `RETURNING`.
 [`docs/INTERFACES.md`](docs/INTERFACES.md) has the mapping of types.
 
+To make a file system the store of databases that have a name, call
+`SetLoader` and `SetSaver` from `main`. The first connection of each `sql.DB`
+opens what the loader gives as a DuckDB database file. When the `sql.DB`
+closes, the saver gets the file if it changed. Each is one for the whole
+process, so the client passes an absolute name, such as
+`/home/user/sales.duckdb`. Without a loader, the name names nothing:
+
+```go
+duckdbwasm.SetLoader(func(ctx context.Context, name string) ([]byte, error) {
+	return os.ReadFile(name)
+})
+duckdbwasm.SetSaver(func(ctx context.Context, name string, data []byte) error {
+	return os.WriteFile(name, data, 0o644)
+})
+```
+
 `Conn.AutoCommit` says whether the connection is outside a transaction, and
 `Conn.Version` returns the release of DuckDB. Reach them through
 `sql.Conn.Raw`.
 
 A context with a deadline stops a long statement, in a browser too. Do not
 open the first connection from a function that JavaScript calls, such as an
-event handler, because it waits for the browser to compile the module.
+event handler, because it waits for the browser to fetch and compile the
+module.
 
 # How it works
 
@@ -96,12 +127,14 @@ event handler, because it waits for the browser to compile the module.
 API of DuckDB. zig builds it with the standard exception instructions of
 WebAssembly, which every current browser and wazero run. The module imports
 two functions of `xo.cpp` and the WASI functions of the C library. The driver
-gives these from Go on wazero and from JavaScript in a browser. No file
-system exists.
+gives these from Go on wazero and from JavaScript in a browser. The WASI host
+gives no files. A database that the loader gives is a file in a file system
+in memory inside `xo.cpp` (D12).
 
 The driver reaches the module through one of two files, chosen by the `js`
-build tag. `machine_wazero.go` calls it with wazero. `machine_js.go` compiles
-the embedded module with `WebAssembly.compile` and calls it with `syscall/js`.
+build tag. `machine_wazero.go` calls it with wazero. `machine_js.go` fetches
+the module, checks it and compiles it with `WebAssembly.compile`, and calls it
+with `syscall/js`.
 The rest of the driver is the same for both. One call and one copy move a
 chunk of up to 2048 rows. [`docs/WASM.md`](docs/WASM.md) has the build, the
 flags, the imports and the exports.
@@ -128,7 +161,7 @@ and by TinyGo in Chrome. [`docs/TESTING.md`](docs/TESTING.md) has the details.
 | Find work that is known and not done | [`docs/BACKLOG.md`](docs/BACKLOG.md) |
 | See where the work stands | [`docs/PROGRESS.md`](docs/PROGRESS.md) |
 
-There are 11 decisions so far.
+There are 13 decisions so far.
 
 # Related projects
 

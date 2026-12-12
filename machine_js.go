@@ -14,10 +14,10 @@ import (
 // syscall/js, and the two have separate memories, so every byte that crosses
 // is copied (D2).
 //
-// The page loads nothing for this. The module is embedded in the Go program,
-// which compiles it with WebAssembly.compile. The functions that the module
-// imports are written in JavaScript below, so no Go code runs while DuckDB
-// runs.
+// The module is not in the Go program. The first open fetches it from the
+// URL that SetModuleURL sets, checks its SHA-256 and compiles it with
+// WebAssembly.compile (D13). The functions that the module imports are
+// written in JavaScript below, so no Go code runs while DuckDB runs.
 
 // hostJS returns the imports of one instance. The argument is a function that
 // returns the memory of the instance, which exists only after the instance
@@ -70,10 +70,9 @@ return {
 
 // engine holds the compiled module and the function that makes the imports.
 var engine struct {
-	once    sync.Once
+	mu      sync.Mutex
 	module  js.Value
 	imports js.Value
-	err     error
 }
 
 // machine is one instance of the module. It is not safe for concurrent use,
@@ -84,27 +83,68 @@ type machine struct {
 	u8  js.Value
 }
 
+// moduleLocation returns the URL of the module.
+func moduleLocation() string {
+	moduleURL.mu.Lock()
+	defer moduleURL.mu.Unlock()
+	if moduleURL.url == "" {
+		return "duckdb.wasm"
+	}
+	return moduleURL.url
+}
+
+// compiledModule returns the compiled module and the function that makes its
+// imports. It fetches, checks and compiles the module at the first call that
+// succeeds. A failure is not kept, so the next open tries again.
+func compiledModule(ctx context.Context) (js.Value, js.Value, error) {
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if !engine.module.IsUndefined() {
+		return engine.module, engine.imports, nil
+	}
+	url := moduleLocation()
+	global := js.Global()
+	resp, err := await(ctx, global.Call("fetch", url))
+	if err != nil {
+		return js.Undefined(), js.Undefined(), fmt.Errorf("fetching the module from %s: %w: %w", url, ErrFetch, err)
+	}
+	if !resp.Get("ok").Bool() {
+		return js.Undefined(), js.Undefined(), fmt.Errorf("fetching the module from %s: status %d: %w", url, resp.Get("status").Int(), ErrFetch)
+	}
+	buf, err := await(ctx, resp.Call("arrayBuffer"))
+	if err != nil {
+		return js.Undefined(), js.Undefined(), fmt.Errorf("reading the module from %s: %w: %w", url, ErrFetch, err)
+	}
+	src := global.Get("Uint8Array").New(buf)
+	b := make([]byte, src.Get("length").Int())
+	js.CopyBytesToGo(b, src)
+	if err := checkModule(b); err != nil {
+		return js.Undefined(), js.Undefined(), fmt.Errorf("checking the module from %s: %w", url, err)
+	}
+	compiled, err := await(ctx, global.Get("WebAssembly").Call("compile", src))
+	if err != nil {
+		return js.Undefined(), js.Undefined(), fmt.Errorf("compiling the module from %s: %w", url, err)
+	}
+	engine.module, engine.imports = compiled, global.Get("Function").New(hostJS)
+	return engine.module, engine.imports, nil
+}
+
 // newMachine instantiates the module. The browser runs one goroutine at a
 // time, so nothing can cancel a statement while it runs, and interrupted is
 // not used. Do not call this from a function that JavaScript calls, such as
 // an event handler, because it waits for a promise, and a promise cannot
 // settle until that function returns.
 func newMachine(ctx context.Context, _ func(id int32) bool) (*machine, error) {
-	engine.once.Do(func() {
-		src := js.Global().Get("Uint8Array").New(len(wasmModule))
-		js.CopyBytesToJS(src, wasmModule)
-		engine.module, engine.err = await(ctx, js.Global().Get("WebAssembly").Call("compile", src))
-		engine.imports = js.Global().Get("Function").New(hostJS)
-	})
-	if engine.err != nil {
-		return nil, fmt.Errorf("compiling the module: %w", engine.err)
+	compiled, host, err := compiledModule(ctx)
+	if err != nil {
+		return nil, err
 	}
 	m := new(machine)
 	memory := js.FuncOf(func(js.Value, []js.Value) any { return m.mem })
 	// The function lives as long as the instance, which the browser frees
 	// when nothing points to it, so it is never released.
-	imports := engine.imports.Invoke(memory, engine.module)
-	inst, err := await(ctx, js.Global().Get("WebAssembly").Call("instantiate", engine.module, imports))
+	imports := host.Invoke(memory, compiled)
+	inst, err := await(ctx, js.Global().Get("WebAssembly").Call("instantiate", compiled, imports))
 	if err != nil {
 		return nil, fmt.Errorf("instantiating the module: %w", err)
 	}

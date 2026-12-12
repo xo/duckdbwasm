@@ -14,6 +14,9 @@ The assertions at the top of each file hold the list.
 `Conn` also has methods that a caller reaches through `sql.Conn.Raw`:
 `AutoCommit`, which `usql` reads for its prompt, and `Version`.
 
+`SetLoader` and `SetSaver` connect a database to a file (D12). `SetModuleURL`
+sets the URL that a browser build fetches the module from (D13).
+
 `*Error` has `AuthenticationRefused` and `ErrVerbose`, which `usql` asks every
 error for.
 

@@ -10,9 +10,10 @@ import (
 
 // Config is a parsed data source name.
 type Config struct {
-	// Name is the name of the database. It names nothing on disk, because
-	// every database is in memory, and the driver keeps it only so that a
-	// data source name reads back the same (D4).
+	// Name is the name of the database. When a Loader is set, it names the
+	// file that the Loader gives (D12). Otherwise it names nothing, and the
+	// driver keeps it only so that a data source name reads back the same
+	// (D4).
 	Name string
 	// Settings are the configuration options of DuckDB that the database
 	// opens with, such as threads or default_order. DuckDB refuses a name

@@ -1,6 +1,6 @@
 # D4. Each connector owns one module and one database in memory
 
-Status: Proposed.
+Status: Proposed. Amended by D12.
 
 A `Connector`, which `sql.Open` makes once for each `sql.DB`, instantiates the
 module at its first connection, opens one DuckDB database in memory in it, and

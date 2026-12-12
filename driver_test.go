@@ -4,8 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"reflect"
+	"slices"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +26,89 @@ func openDB(t *testing.T, dsn string) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	return db
+}
+
+// files is a file system in memory for the Loader and the Saver.
+type files struct {
+	mu    sync.Mutex
+	m     map[string][]byte
+	saves []string
+}
+
+func (f *files) load(_ context.Context, name string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if name == "/broken.duckdb" {
+		return nil, fs.ErrPermission
+	}
+	data, ok := f.m[name]
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	return data, nil
+}
+
+func (f *files) save(_ context.Context, name string, data []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.m[name] = data
+	f.saves = append(f.saves, name)
+	return nil
+}
+
+func (f *files) saved() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.saves)
+}
+
+// TestLoaderAndSaver is not parallel, because the Loader and the Saver are
+// set for the whole process, and a test that runs alone runs before every
+// parallel test.
+func TestLoaderAndSaver(t *testing.T) {
+	ctx := t.Context()
+	f := &files{m: map[string][]byte{}}
+	duckdbwasm.SetLoader(f.load)
+	duckdbwasm.SetSaver(f.save)
+	t.Cleanup(func() {
+		duckdbwasm.SetLoader(nil)
+		duckdbwasm.SetSaver(nil)
+	})
+	// A name with no file starts empty, and a change is saved.
+	db := openDB(t, "/home/user/sales.duckdb")
+	if _, err := db.ExecContext(ctx, `CREATE TABLE t (a INTEGER); INSERT INTO t VALUES (1), (2)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.saved(); !slices.Equal(got, []string{"/home/user/sales.duckdb"}) {
+		t.Fatalf("expected one save of /home/user/sales.duckdb, got %q", got)
+	}
+	// The saved file loads again, and reading it saves nothing.
+	db = openDB(t, "duckdbwasm:/home/user/sales.duckdb")
+	var n int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM t`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("expected 2 rows in the saved database, got %d and %v", n, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// A database that is opened and not changed is not saved.
+	db = openDB(t, "empty.duckdb")
+	if err := db.PingContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.saved(); len(got) != 1 {
+		t.Fatalf("expected no save of an unchanged database, got %q", got)
+	}
+	// An error of the loader fails the open.
+	if err := openDB(t, "broken.duckdb").PingContext(ctx); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("expected the error of the loader, got %v", err)
+	}
 }
 
 func TestRoundTrip(t *testing.T) {

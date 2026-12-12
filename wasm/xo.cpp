@@ -14,11 +14,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "duckdb.h"
+#include "duckdb/common/exception.hpp"
+#include "duckdb/common/file_system.hpp"
 #include "duckdb/common/types/value.hpp"
+#include "duckdb/common/virtual_file_system.hpp"
+#include "duckdb/main/config.hpp"
 #include "duckdb/common/types/vector.hpp"
 #include "duckdb/main/connection.hpp"
 
@@ -107,13 +115,179 @@ static bool stopped(const xo_watch *w) {
 	return xo_interrupted(w->id) != 0;
 }
 
+// A database that the Go side loads lives in a file system in memory, because
+// DuckDB reads and writes its own file format only through a file system
+// (D12). Every path of such a database goes to memfs: the database, its WAL
+// and its temporary files. The Go side puts the content in with xo_put_file
+// before xo_open, and takes it out with xo_get_file after xo_close.
+
+// memfile is the content of one file.
+struct memfile {
+	std::vector<uint8_t> data;
+};
+
+static std::map<std::string, std::shared_ptr<memfile>> memfiles;
+static std::set<std::string> memdirs;
+
+struct memhandle : duckdb::FileHandle {
+	memhandle(duckdb::FileSystem &fs, const std::string &path, duckdb::FileOpenFlags flags,
+	          std::shared_ptr<memfile> f)
+	    : duckdb::FileHandle(fs, path, flags), file(std::move(f)) {}
+	void Close() override {}
+
+	std::shared_ptr<memfile> file;
+	duckdb::idx_t pos = 0;
+};
+
+struct memfs : duckdb::FileSystem {
+	static memhandle &h(duckdb::FileHandle &handle) { return handle.Cast<memhandle>(); }
+
+	duckdb::unique_ptr<duckdb::FileHandle> OpenFile(const std::string &path, duckdb::FileOpenFlags flags,
+	                                                duckdb::optional_ptr<duckdb::FileOpener>) override {
+		auto it = memfiles.find(path);
+		if (it == memfiles.end()) {
+			if (!flags.CreateFileIfNotExists() && !flags.OverwriteExistingFile()) {
+				if (flags.ReturnNullIfNotExists()) {
+					return nullptr;
+				}
+				throw duckdb::IOException("Cannot open file \"%s\": No such file or directory", path);
+			}
+			it = memfiles.emplace(path, std::make_shared<memfile>()).first;
+		} else if (flags.OverwriteExistingFile()) {
+			it->second->data.clear();
+		}
+		auto handle = duckdb::make_uniq<memhandle>(*this, path, flags, it->second);
+		if (flags.OpenForAppending()) {
+			handle->pos = it->second->data.size();
+		}
+		return std::move(handle);
+	}
+	void Read(duckdb::FileHandle &handle, void *buf, int64_t n, duckdb::idx_t at) override {
+		auto &d = h(handle).file->data;
+		if (at + n > d.size()) {
+			throw duckdb::IOException("Cannot read %lld bytes at %llu of \"%s\"", (long long)n,
+			                          (unsigned long long)at, handle.path);
+		}
+		memcpy(buf, d.data() + at, n);
+	}
+	void Write(duckdb::FileHandle &handle, void *buf, int64_t n, duckdb::idx_t at) override {
+		auto &d = h(handle).file->data;
+		if (at + n > d.size()) {
+			d.resize(at + n);
+		}
+		memcpy(d.data() + at, buf, n);
+	}
+	int64_t Read(duckdb::FileHandle &handle, void *buf, int64_t n) override {
+		auto &m = h(handle);
+		auto &d = m.file->data;
+		n = std::min<int64_t>(n, m.pos < d.size() ? d.size() - m.pos : 0);
+		memcpy(buf, d.data() + m.pos, n);
+		m.pos += n;
+		return n;
+	}
+	int64_t Write(duckdb::FileHandle &handle, void *buf, int64_t n) override {
+		auto &m = h(handle);
+		Write(handle, buf, n, m.pos);
+		m.pos += n;
+		return n;
+	}
+	int64_t GetFileSize(duckdb::FileHandle &handle) override { return h(handle).file->data.size(); }
+	duckdb::timestamp_t GetLastModifiedTime(duckdb::FileHandle &) override { return duckdb::timestamp_t(0); }
+	duckdb::FileType GetFileType(duckdb::FileHandle &) override { return duckdb::FileType::FILE_TYPE_REGULAR; }
+	void Truncate(duckdb::FileHandle &handle, int64_t size) override { h(handle).file->data.resize(size); }
+	bool DirectoryExists(const std::string &dir, duckdb::optional_ptr<duckdb::FileOpener>) override {
+		if (memdirs.count(dir)) {
+			return true;
+		}
+		auto it = memfiles.lower_bound(dir + "/");
+		return it != memfiles.end() && it->first.compare(0, dir.size() + 1, dir + "/") == 0;
+	}
+	void CreateDirectory(const std::string &dir, duckdb::optional_ptr<duckdb::FileOpener>) override {
+		memdirs.insert(dir);
+	}
+	void RemoveDirectory(const std::string &dir, duckdb::optional_ptr<duckdb::FileOpener>) override {
+		memdirs.erase(dir);
+		auto prefix = dir + "/";
+		for (auto it = memfiles.lower_bound(prefix);
+		     it != memfiles.end() && it->first.compare(0, prefix.size(), prefix) == 0;) {
+			it = memfiles.erase(it);
+		}
+	}
+	bool ListFiles(const std::string &dir, const std::function<void(const std::string &, bool)> &callback,
+	               duckdb::FileOpener *) override {
+		auto prefix = dir + "/";
+		for (auto it = memfiles.lower_bound(prefix);
+		     it != memfiles.end() && it->first.compare(0, prefix.size(), prefix) == 0; ++it) {
+			auto name = it->first.substr(prefix.size());
+			if (name.find('/') == std::string::npos) {
+				callback(name, false);
+			}
+		}
+		return true;
+	}
+	void MoveFile(const std::string &from, const std::string &to, duckdb::optional_ptr<duckdb::FileOpener>) override {
+		auto it = memfiles.find(from);
+		if (it == memfiles.end()) {
+			throw duckdb::IOException("Cannot move \"%s\": No such file or directory", from);
+		}
+		auto f = it->second;
+		memfiles.erase(it);
+		memfiles[to] = f;
+	}
+	bool FileExists(const std::string &path, duckdb::optional_ptr<duckdb::FileOpener>) override {
+		return memfiles.count(path) > 0;
+	}
+	void RemoveFile(const std::string &path, duckdb::optional_ptr<duckdb::FileOpener>) override {
+		memfiles.erase(path);
+	}
+	bool TryRemoveFile(const std::string &path, duckdb::optional_ptr<duckdb::FileOpener>) override {
+		return memfiles.erase(path) > 0;
+	}
+	void FileSync(duckdb::FileHandle &) override {}
+	void Seek(duckdb::FileHandle &handle, duckdb::idx_t at) override { h(handle).pos = at; }
+	duckdb::idx_t SeekPosition(duckdb::FileHandle &handle) override { return h(handle).pos; }
+	bool CanSeek() override { return true; }
+	bool OnDiskFile(duckdb::FileHandle &) override { return true; }
+	duckdb::vector<duckdb::OpenFileInfo> Glob(const std::string &path, duckdb::FileOpener *) override {
+		duckdb::vector<duckdb::OpenFileInfo> files;
+		if (memfiles.count(path)) {
+			files.emplace_back(path);
+		}
+		return files;
+	}
+	std::string GetName() const override { return "XoMemoryFileSystem"; }
+};
+
+// xo_put_file makes the file path, n bytes long, hold the len bytes at data.
+XO_EXPORT(xo_put_file) int xo_put_file(const char *path, int32_t n, const uint8_t *data, int32_t len) {
+	auto f = std::make_shared<memfile>();
+	f->data.assign(data, data + len);
+	memfiles[std::string(path, n)] = f;
+	return XO_OK;
+}
+
+// xo_get_file finds the file path, n bytes long. out[0] and out[1] are the
+// pointer to its content and its length. It is XO_ERROR when there is no such
+// file.
+XO_EXPORT(xo_get_file) int xo_get_file(const char *path, int32_t n, int32_t *out) {
+	auto it = memfiles.find(std::string(path, n));
+	if (it == memfiles.end()) {
+		return fail("IO Error: the database file is gone");
+	}
+	out[0] = (int32_t)(intptr_t)it->second->data.data();
+	out[1] = (int32_t)it->second->data.size();
+	return XO_OK;
+}
+
 XO_EXPORT(xo_errmsg) const char *xo_errmsg(void) { return errmsg.c_str(); }
 
 XO_EXPORT(xo_version) const char *xo_version(void) { return duckdb_library_version(); }
 
-// xo_open opens a database in memory. settings holds pairs of NUL terminated
-// names and values, n bytes in all. out[0] is the database.
-XO_EXPORT(xo_open) int xo_open(const char *settings, int32_t n, int32_t *out) {
+// xo_open opens a database. settings holds pairs of NUL terminated names and
+// values, n bytes in all. When path is NULL, the database is in memory.
+// Otherwise path, pn bytes long, names a database file in memfs. out[0] is
+// the database.
+XO_EXPORT(xo_open) int xo_open(const char *settings, int32_t n, const char *path, int32_t pn, int32_t *out) {
 	static bool registered;
 	if (!registered) {
 		if (duckdb_register_static_extensions() != 0) {
@@ -137,9 +311,15 @@ XO_EXPORT(xo_open) int xo_open(const char *settings, int32_t n, int32_t *out) {
 			return XO_ERROR;
 		}
 	}
+	std::string file;
+	if (path) {
+		file.assign(path, pn);
+		auto config = reinterpret_cast<duckdb::DBConfig *>(cfg);
+		config->file_system = duckdb::make_uniq<duckdb::VirtualFileSystem>(duckdb::make_uniq<memfs>());
+	}
 	duckdb_database db;
 	char *err = nullptr;
-	duckdb_state st = duckdb_open_ext(nullptr, &db, cfg, &err);
+	duckdb_state st = duckdb_open_ext(path ? file.c_str() : nullptr, &db, cfg, &err);
 	duckdb_destroy_config(&cfg);
 	if (st != DuckDBSuccess) {
 		fail(err);

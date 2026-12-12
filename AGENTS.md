@@ -1,9 +1,9 @@
 # duckdbwasm
 
 `duckdbwasm` is a `database/sql` driver for DuckDB that needs no cgo. DuckDB
-is built for WebAssembly with zig and embedded in the package. In a Go program
-built for a browser, the engine of the browser runs that module next to the Go
-program. On every other target, wazero runs it inside the Go program, and that
+is built for WebAssembly with zig. In a Go program built for a browser, the
+engine of the browser fetches that module, checks its SHA-256 and runs it next
+to the Go program (D13). On every other target, wazero runs it inside the Go program, and that
 build is for the tests only (D1).
 
 The purpose is an interactive `usql` tutorial on `usql-site`, which runs in a
@@ -46,8 +46,9 @@ always see it.
    JavaScript costs far more than a call inside wazero. Change the encoding in
    `wasm/xo.cpp` and `types.go` together (D11).
 7. A change to a file in `wasm/` is not done until `wasm/duckdb.wasm` is built
-   again and committed with it, and the browser tests pass. The module is what
-   users run, not the C++ file (D3).
+   again and committed with it, `moduleSHA256` in `module.go` holds its new
+   SHA-256, and the browser tests pass. The module is what users run, not the
+   C++ file (D3, D13).
 8. A NULL is `nil`. Never turn it into a zero value.
 9. Return `driver.ErrBadConn` only when the statement did not run. A context
    that ends returns `context.Canceled` or `context.DeadlineExceeded`.
@@ -66,12 +67,13 @@ always see it.
 | `duckdbwasm.go` | the package comment, the driver name and its registration |
 | `dsn.go` | `Config`, `ParseDSN` and `FormatDSN` |
 | `connector.go` | the connector, which owns one module and one database (D4) |
+| `storage.go` | the loader and the saver, which connect a database to a file (D12) |
 | `conn.go` | connections, statements and results |
 | `rows.go` | result sets and the column metadata |
 | `tx.go` | transactions |
 | `types.go` | the encoding of arguments and chunks, and the mapping of types |
 | `errors.go` | the error type, the kinds of DuckDB error and the errors of the driver |
-| `module.go` | the embedded module, the table of exports and the lock |
+| `module.go` | the SHA-256 and the URL of the module, the table of exports and the lock |
 | `machine_wazero.go`, `machine_js.go` | the two ways to call the module, and the WASI host of each (D2, D10) |
 | `wasm/` | `build.sh`, `xo.cpp`, the shims of D3 and the built `duckdb.wasm` |
 | `*_test.go` in the root | the tests of the driver and the tests that keep the documents true |
@@ -101,7 +103,7 @@ table in `README.md`.
 
 Every decision is a file in `docs/decisions/`, named `D<nnn>-<title>.md`. It
 opens with its number, its title and its status, and it gives the reason and
-what was rejected. There are 11 decisions so far. Add the row to the index in
+what was rejected. There are 13 decisions so far. Add the row to the index in
 `docs/decisions/README.md` when you add a file, and
 `TestTheDecisionIndexIsComplete` fails if you forget. Never write "see D<n> of
 another project" in place of a reason.

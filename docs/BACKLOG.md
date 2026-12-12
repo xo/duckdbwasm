@@ -22,10 +22,9 @@ decide an open question on your own. Ask the maintainers.
   with a small module that shows it (D9). When it is fixed, the tests can use
   the compiler.
 - Named arguments. DuckDB takes `$name`, and `CheckNamedValue` refuses a name.
-- A file system in memory, so that `read_csv`, `read_parquet` and `COPY` can
-  read bytes that a page fetched (D10).
-- A loader that gives a database its starting content, as `Preload` does in
-  `sqlite3wasm`.
+- `read_csv`, `read_parquet` and `COPY` on files of the program. `memfs` of
+  D12 serves only a database that the loader gives, and a database in memory
+  has no file system.
 - Values of the types that are text now, such as DECIMAL and LIST, as Go types.
 - A build of the module to pure Go with `wasm2go`, with no runtime, and a
   benchmark of it against `duckdb-go`.

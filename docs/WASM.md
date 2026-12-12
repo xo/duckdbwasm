@@ -1,7 +1,8 @@
 # The WebAssembly module
 
 `wasm/duckdb.wasm` is DuckDB and `wasm/xo.cpp`, built by `wasm/build.sh` with
-zig. It is committed, and `module.go` embeds it with `go:embed`. This document
+zig. It is committed. `machine_wazero.go` embeds it with `go:embed`, and a
+browser build fetches it from a URL (D13). This document
 says how it is built and what it holds (D3).
 
 ## Building it
@@ -32,7 +33,11 @@ it.
 The module in the repository is DuckDB 2.0.1. The script built it from the
 download.
 
-Run `go test ./...` and the browser tests of `docs/TESTING.md` after a build.
+After a build, write the SHA-256 of the new module into `moduleSHA256` in
+`module.go`. `sha256sum wasm/duckdb.wasm` prints it. Until then, every test
+fails with `ErrChecksum`, because a browser build refuses a module that does
+not match it (D13). Then run `go test ./...` and the browser tests of
+`docs/TESTING.md`.
 
 ## The steps
 
@@ -106,7 +111,8 @@ scratch area of `module.go`.
 
 | Export | What it does |
 | --- | --- |
-| `xo_open(settings, len, out)` | Opens a database in memory with the settings, which are names and values that each end in a NUL. |
+| `xo_open(settings, len, path, plen, out)` | Opens a database with the settings, which are names and values that each end in a NUL. When `path` is 0, the database is in memory. Otherwise it is the file `path` in `memfs` (D12). |
+| `xo_put_file(path, plen, buf, len)`, `xo_get_file(path, plen, out)` | Put a file in `memfs`, and give back the address and the length of its content (D12). |
 | `xo_close(db)`, `xo_connect(db, out)`, `xo_disconnect(conn)` | Close the database, and open and close a connection. |
 | `xo_prepare(conn, sql, len, watch, out)` | Runs every statement of `sql` but the last, and prepares the last. Writes the statement and its count of parameters. |
 | `xo_bind(stmt, buf, len)` | Binds every argument of a statement from one buffer. |
