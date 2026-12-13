@@ -16,7 +16,7 @@ import (
 // build embeds the module and checks it at the first open, so every test
 // fails when the two do not match. A browser build checks the module that it
 // fetches (D13).
-const moduleSHA256 = "bdfe2ea6453986f2fd80f2d1f8e15579cd04af850cec0fa75b71fba3c46cd202"
+const moduleSHA256 = "b0ce6fc852be1da92c62db86aedf6c2ef10afc02545afc69ff72766d4005514f"
 
 // moduleURL is the URL that a browser build fetches the module from.
 var moduleURL struct {

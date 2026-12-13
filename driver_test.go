@@ -3,6 +3,7 @@ package duckdbwasm_test
 import (
 	"context"
 	"database/sql"
+	_ "embed"
 	"errors"
 	"io/fs"
 	"reflect"
@@ -108,6 +109,43 @@ func TestLoaderAndSaver(t *testing.T) {
 	// An error of the loader fails the open.
 	if err := openDB(t, "broken.duckdb").PingContext(ctx); !errors.Is(err, fs.ErrPermission) {
 		t.Fatalf("expected the error of the loader, got %v", err)
+	}
+}
+
+// ordersDB is a SQLite file with one table, orders, of three rows.
+//
+//go:embed testdata/orders.db
+var ordersDB []byte
+
+// TestSQLiteFileOpensReadOnly opens a SQLite file that the Loader gives, with
+// the extension sqlite_scanner that the module links (D14). It is not
+// parallel, for the reason that TestLoaderAndSaver gives.
+func TestSQLiteFileOpensReadOnly(t *testing.T) {
+	ctx := t.Context()
+	f := &files{m: map[string][]byte{"/orders.db": ordersDB}}
+	duckdbwasm.SetLoader(f.load)
+	duckdbwasm.SetSaver(f.save)
+	t.Cleanup(func() {
+		duckdbwasm.SetLoader(nil)
+		duckdbwasm.SetSaver(nil)
+	})
+	db := openDB(t, "/orders.db")
+	var n int
+	var total float64
+	if err := db.QueryRowContext(ctx, `SELECT count(*), sum(total) FROM orders`).Scan(&n, &total); err != nil || n != 3 || total != 49.75 {
+		t.Fatalf("expected 3 orders and 49.75, got %d, %v and %v", n, total, err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_scan('/orders.db', 'orders')`).Scan(&n); err != nil || n != 3 {
+		t.Fatalf("expected 3 rows from sqlite_scan, got %d and %v", n, err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO orders (customer, total) VALUES ('delta', 1)`); err == nil {
+		t.Fatal("expected a write to a SQLite file to fail")
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.saved(); len(got) != 0 {
+		t.Fatalf("expected no save of a SQLite file, got %q", got)
 	}
 }
 

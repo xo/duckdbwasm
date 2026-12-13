@@ -21,6 +21,9 @@ Where the work stands, so that a session that ended can resume.
   `xo.cpp` (D12). The `usql` session asked for both for the demo on
   `usql-site`, and the maintainers chose the design. `sqlite3wasm` has the
   same two changes.
+- 2026-12-13: The module links `sqlite_scanner`, so DuckDB opens a SQLite
+  file that the loader gives, read only (D14). The `usql` session asked for
+  it for the demo. It adds 1.9 MB, and 0.7 MB with gzip.
 
 ## Not done
 

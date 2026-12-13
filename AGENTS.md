@@ -75,7 +75,7 @@ always see it.
 | `errors.go` | the error type, the kinds of DuckDB error and the errors of the driver |
 | `module.go` | the SHA-256 and the URL of the module, the table of exports and the lock |
 | `machine_wazero.go`, `machine_js.go` | the two ways to call the module, and the WASI host of each (D2, D10) |
-| `wasm/` | `build.sh`, `xo.cpp`, the shims of D3 and the built `duckdb.wasm` |
+| `wasm/` | `build.sh`, `xo.cpp`, the shims of D3, `xo_sqlite.c` of D14 and the built `duckdb.wasm` |
 | `*_test.go` in the root | the tests of the driver and the tests that keep the documents true |
 | `test/` | a module of its own with the browser tests and `cmd/demo` (D5, D6) |
 
@@ -103,7 +103,7 @@ table in `README.md`.
 
 Every decision is a file in `docs/decisions/`, named `D<nnn>-<title>.md`. It
 opens with its number, its title and its status, and it gives the reason and
-what was rejected. There are 13 decisions so far. Add the row to the index in
+what was rejected. There are 14 decisions so far. Add the row to the index in
 `docs/decisions/README.md` when you add a file, and
 `TestTheDecisionIndexIsComplete` fails if you forget. Never write "see D<n> of
 another project" in place of a reason.

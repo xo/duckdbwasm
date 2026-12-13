@@ -43,8 +43,10 @@ program, with its interpreter. That build exists so that `go test ./...` runs
 on any computer. It is slow, and it is not meant for production. For DuckDB in
 a Go program outside a browser, use [`duckdb-go`][duckdb-go].
 
-The module holds the extensions `core_functions`, `json` and `parquet`. It is
-37 MB, and 9.1 MB with gzip.
+The module holds the extensions `core_functions`, `json`, `parquet` and
+`sqlite_scanner`. It is 39 MB, and 9.8 MB with gzip. With the loader of
+[Using](#using), DuckDB opens a SQLite file read only, as it does on a
+computer (D14).
 
 # Installing
 
@@ -67,7 +69,7 @@ To fetch it from another URL, call `duckdbwasm.SetModuleURL(url)` from `main`
 before the first open. The driver checks the SHA-256 of the module before it
 runs it, so a module of another version fails the open with `ErrChecksum`. A
 fetch that fails returns `ErrFetch` and the URL. Serve the module with gzip,
-which makes it 9.1 MB.
+which makes it 9.8 MB.
 
 # Using
 
@@ -161,7 +163,7 @@ and by TinyGo in Chrome. [`docs/TESTING.md`](docs/TESTING.md) has the details.
 | Find work that is known and not done | [`docs/BACKLOG.md`](docs/BACKLOG.md) |
 | See where the work stands | [`docs/PROGRESS.md`](docs/PROGRESS.md) |
 
-There are 13 decisions so far.
+There are 14 decisions so far.
 
 # Related projects
 

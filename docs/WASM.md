@@ -48,7 +48,7 @@ not match it (D13). Then run `go test ./...` and the browser tests of
    `libunwind/src/Unwind-wasm.c` and `wasm/xo_tag.S`.
 2. Configure DuckDB with CMake, with zig as the compiler, and build the
    targets `duckdb_static` and one `<name>_extension` for each extension.
-3. Compile `xo.cpp`, `xo_posix.c` and the loader of the extensions that the
+3. Compile `xo.cpp`, `xo_posix.c`, `xo_sqlite.c` and the loader of the extensions that the
    build of DuckDB writes, `src/duckdb_static_extension_loader.c`.
 4. Link everything with `-nostdlib++`, so that the libc++ of step 1 is the only
    one. Then run `wasm-opt -O2` with `--enable-exception-handling`.
@@ -65,12 +65,14 @@ not match it (D13). Then run `go test ./...` and the browser tests of
 | `-mexec-model=reactor`, `-Wl,--no-entry` | The module is a library with no `main`. |
 | `DISABLE_THREADS=1` | The module runs on one thread. One lock in Go serializes every call (D4). |
 | `DISABLE_EXTENSION_LOAD=1` | The module cannot download an extension. |
-| `BUILD_EXTENSIONS`, `STATICALLY_LINK_EXTENSIONS` | `core_functions`, `json` and `parquet` are built in. |
+| `BUILD_EXTENSIONS`, `STATICALLY_LINK_EXTENSIONS` | `core_functions`, `json` and `parquet` are built in, and `sqlite_scanner` is linked too (D14). |
+| `DUCKDB_EXTENSION_CONFIGS` | Names `sqlite_scanner`, which is not in the source of DuckDB. `build.sh` downloads it at the commits that DuckDB pins, checks the SHA-256 of each tarball, and makes it open a file through the file system of DuckDB on `__wasi__` too (D14). |
+| `SQLITE_OS_OTHER=1`, `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION` | The SQLite of `sqlite_scanner` cannot build its unix layer for WASI. `wasm/xo_sqlite.c` gives it a default VFS that opens no file (D14). |
 | `ENABLE_JEMALLOC=0`, `ENABLE_BUILTIN_HTTPLIB=OFF`, `DUCKDB_CAPABILITIES=none` | Nothing here can use them. |
 | `EXPLICIT_EXCEPTIONS=1` | Exceptions stay on in every file of DuckDB. |
 | `OVERRIDE_GIT_DESCRIBE` | The release that `version()` gives. The tarball holds no git history. Without it, `version()` gives `v2.0.0-dev0`. |
 
-The module is 37 MB, 9.1 MB with gzip and 5.7 MB with brotli.
+The module is 39 MB, 9.8 MB with gzip and 6.2 MB with brotli.
 
 ## The imports
 

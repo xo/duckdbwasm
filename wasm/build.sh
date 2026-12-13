@@ -24,6 +24,15 @@ DUCKDB_SHA256=1deae9d4917bd069c46c25c6ddbe51a2ef06cc7c12e6a10132af4fa0fb834a14
 # The extensions that are built in (D3).
 EXTENSIONS="core_functions;json;parquet"
 
+# The extension sqlite_scanner is not in the source of DuckDB (D14). These are
+# the commits that DuckDB pins in .github/config/extensions/sqlite_scanner.cmake
+# of the release above, and the SHA-256 of the tarballs that GitHub serves for
+# them. Change them with the release.
+SQLITE_EXT_COMMIT=ce0987fda4f6393231c6783ee32f72ab873a6d3e
+SQLITE_EXT_SHA256=833acb8115e0e95fa06f6a186f1529f8ac5c9744b4e0ee4453c770cc4307c71c
+CONNECTOR_COMMIT=c305670b5729cc6dbda8d395eeb63b4d1487c064
+CONNECTOR_SHA256=34ec9b87023960e9286ce23351c926a21efff44ae137e5a1409ad2b3c6e365cf
+
 CACHE=${DUCKDBWASM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/duckdbwasm}
 JOBS=${DUCKDBWASM_JOBS:-6}
 DUCKDB=$CACHE/duckdb-$DUCKDB_VERSION
@@ -37,20 +46,42 @@ TARGET=(-target wasm32-wasi -O2)
 
 mkdir -p "$CACHE" "$BUILD"
 
-# Download and check the source.
-if [ ! -f "$DUCKDB/CMakeLists.txt" ]; then
-  TAR=$CACHE/duckdb-$DUCKDB_VERSION.tar.gz
-  curl -fsSL -o "$TAR" "https://github.com/duckdb/duckdb/archive/refs/tags/v$DUCKDB_VERSION.tar.gz"
+# fetch downloads the tarball $1 to $2, checks it against the SHA-256 $3 and
+# unpacks it into the directory $4, without its top directory.
+fetch() {
+  curl -fsSL -o "$2" "$1"
+  local sum
   if command -v sha256sum >/dev/null; then
-    SUM=$(sha256sum "$TAR" | cut -d' ' -f1)
+    sum=$(sha256sum "$2" | cut -d' ' -f1)
   else
-    SUM=$(shasum -a 256 "$TAR" | cut -d' ' -f1)
+    sum=$(shasum -a 256 "$2" | cut -d' ' -f1)
   fi
-  if [ "$SUM" != "$DUCKDB_SHA256" ]; then
-    echo "build.sh: the SHA-256 of $TAR is $SUM, not $DUCKDB_SHA256" >&2
+  if [ "$sum" != "$3" ]; then
+    echo "build.sh: the SHA-256 of $2 is $sum, not $3" >&2
     exit 1
   fi
-  tar -xzf "$TAR" -C "$CACHE"
+  mkdir -p "$4"
+  tar -xzf "$2" -C "$4" --strip-components=1
+}
+
+# Download and check the source.
+if [ ! -f "$DUCKDB/CMakeLists.txt" ]; then
+  fetch "https://github.com/duckdb/duckdb/archive/refs/tags/v$DUCKDB_VERSION.tar.gz" \
+    "$CACHE/duckdb-$DUCKDB_VERSION.tar.gz" "$DUCKDB_SHA256" "$DUCKDB"
+fi
+SQLITE_EXT=$CACHE/duckdb-sqlite-$SQLITE_EXT_COMMIT
+if [ ! -f "$SQLITE_EXT/database-connector/CMakeLists.txt" ]; then
+  fetch "https://github.com/duckdb/duckdb-sqlite/archive/$SQLITE_EXT_COMMIT.tar.gz" \
+    "$CACHE/duckdb-sqlite-$SQLITE_EXT_COMMIT.tar.gz" "$SQLITE_EXT_SHA256" "$SQLITE_EXT"
+  fetch "https://github.com/duckdb/database-connector/archive/$CONNECTOR_COMMIT.tar.gz" \
+    "$CACHE/database-connector-$CONNECTOR_COMMIT.tar.gz" "$CONNECTOR_SHA256" \
+    "$SQLITE_EXT/database-connector"
+  # The extension opens a local file through the file system of DuckDB only
+  # in a build with Emscripten. This build has no files of its own either,
+  # and a file that the loader gives is in memfs of xo.cpp (D12, D14).
+  sed -i.orig 's/^#if defined(__EMSCRIPTEN__)$/#if defined(__EMSCRIPTEN__) || defined(__wasi__)/' \
+    "$SQLITE_EXT/src/sqlite_duckdb_vfs_cache.cpp"
+  grep -q 'defined(__wasi__)' "$SQLITE_EXT/src/sqlite_duckdb_vfs_cache.cpp"
 fi
 
 # Build libc++, libc++abi and libunwind with exceptions, from the sources that
@@ -99,6 +130,10 @@ chmod +x "$BIN"/*
 
 # Build DuckDB. Every option is explained in docs/WASM.md. Keep the two lists
 # in step.
+# The SQLite of sqlite_scanner gets no operating system layer of its own.
+# xo_sqlite.c gives it one (D14).
+SQLITE_FLAGS="-DSQLITE_OS_OTHER=1 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION"
+printf 'duckdb_extension_load(sqlite_scanner SOURCE_DIR "%s")\n' "$SQLITE_EXT" >"$BUILD/extensions.cmake"
 EMU="-D_WASI_EMULATED_MMAN -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_GETPID"
 SHIMS="-I $SRC/include -include $SRC/include/xo_threads.h -include $SRC/include/xo_posix.h"
 (set -x
@@ -107,17 +142,18 @@ cmake -G Ninja -S "$DUCKDB" -B "$BUILD/duckdb" \
   -DCMAKE_C_COMPILER="$BIN/cc" -DCMAKE_CXX_COMPILER="$BIN/c++" \
   -DCMAKE_AR="$BIN/ar" -DCMAKE_RANLIB="$BIN/ranlib" \
   -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_FLAGS="${EH[*]} $EMU" \
+  -DCMAKE_C_FLAGS="${EH[*]} $EMU $SQLITE_FLAGS" \
   -DCMAKE_CXX_FLAGS="$SHIMS ${EH[*]} $EMU" \
   -DOVERRIDE_GIT_DESCRIBE="v$DUCKDB_VERSION" \
   -DDISABLE_THREADS=1 -DDISABLE_EXTENSION_LOAD=1 -DENABLE_BUILTIN_HTTPLIB=OFF \
   -DBUILD_SHELL=0 -DBUILD_UNITTESTS=0 -DENABLE_SANITIZER=0 -DENABLE_UBSAN=0 \
   -DENABLE_JEMALLOC=0 -DEXPLICIT_EXCEPTIONS=1 \
   -DDUCKDB_CAPABILITIES=none \
-  -DBUILD_EXTENSIONS="$EXTENSIONS" -DSTATICALLY_LINK_EXTENSIONS="$EXTENSIONS" \
+  -DBUILD_EXTENSIONS="$EXTENSIONS" -DSTATICALLY_LINK_EXTENSIONS="$EXTENSIONS;sqlite_scanner" \
+  -DDUCKDB_EXTENSION_CONFIGS="$BUILD/extensions.cmake" \
   -DSKIP_EXTENSIONS="icu;autocomplete;tpch;tpcds;delta;demo_capi;loader" >/dev/null
 )
-TARGETS=(duckdb_static)
+TARGETS=(duckdb_static sqlite_scanner_extension)
 IFS=';' read -ra EXTS <<<"$EXTENSIONS"
 for e in "${EXTS[@]}"; do
   TARGETS+=("${e}_extension")
@@ -128,7 +164,8 @@ ninja -C "$BUILD/duckdb" -j "$JOBS" "${TARGETS[@]}"
 OUT=$SRC/duckdb.wasm
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
-LIBS=("$BUILD/duckdb/src/libduckdb_static.a")
+LIBS=("$BUILD/duckdb/src/libduckdb_static.a"
+  "$BUILD/duckdb/extension/sqlite_scanner/libsqlite_scanner_extension.a")
 for e in "${EXTS[@]}"; do
   LIBS+=("$BUILD/duckdb/extension/$e/lib${e}_extension.a")
 done
@@ -142,9 +179,11 @@ zig c++ "${TARGET[@]}" "${EH[@]}" -std=c++17 $EMU $SHIMS -I "$DUCKDB/src/include
 zig cc "${TARGET[@]}" "${EH[@]}" $EMU -I "$DUCKDB/src/include" -I "$DUCKDB/extension/loader" \
   -c "$BUILD/duckdb/src/duckdb_static_extension_loader.c" -o "$TMP/loader.o"
 zig cc "${TARGET[@]}" -c "$SRC/xo_posix.c" -o "$TMP/xo_posix.o"
+zig cc "${TARGET[@]}" -D_WASI_EMULATED_PROCESS_CLOCKS -I "$SQLITE_EXT/src/sqlite" \
+  -c "$SRC/xo_sqlite.c" -o "$TMP/xo_sqlite.o"
 zig c++ "${TARGET[@]}" "${EH[@]}" -nostdlib++ -mexec-model=reactor \
   -Wl,--no-entry -Wl,--export=malloc -Wl,--export=free \
-  -o "$TMP/duckdb.wasm" "$TMP/xo.o" "$TMP/loader.o" "$TMP/xo_posix.o" \
+  -o "$TMP/duckdb.wasm" "$TMP/xo.o" "$TMP/loader.o" "$TMP/xo_posix.o" "$TMP/xo_sqlite.o" \
   -Wl,--start-group "${LIBS[@]}" "$CXX/libxocxx.a" -Wl,--end-group \
   -lwasi-emulated-mman -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-getpid
 wasm-opt -O2 --strip-debug --strip-producers \

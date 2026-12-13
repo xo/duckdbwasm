@@ -18,6 +18,12 @@ decide an open question on your own. Ask the maintainers.
 
 ## Work
 
+- `memfs` that asks the loader for every file that DuckDB opens, and not only
+  for the database, so that `sqlite_scan` and `ATTACH` reach any file of the
+  program, from a database in memory too. Today they reach only files in the
+  `memfs` of a database that the loader gave (D12, D14). The maintainers do
+  not need it for `usql`. The module then calls Go while a statement runs, and
+  in a browser a loader that waits on a promise blocks forever.
 - Report to wazero that its compiler runs the exceptions of the module wrong,
   with a small module that shows it (D9). When it is fixed, the tests can use
   the compiler.

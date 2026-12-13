@@ -18,7 +18,7 @@ wrong, and it prints the row to add.
 | --- | --- | --- |
 | [D1](D001-the-browser-runs-duckdb-in-its-own-engine-and-wazero-is-for-tests.md) | The browser runs DuckDB in its own engine and wazero is for tests | Decided |
 | [D2](D002-one-driver-over-two-machines-chosen-by-the-js-build-tag.md) | One driver over two machines chosen by the js build tag | Proposed |
-| [D3](D003-duckdb-is-built-with-zig-and-its-own-c-runtime-with-exceptions.md) | DuckDB is built with zig and its own C++ runtime with exceptions | Decided. Amended by D13 |
+| [D3](D003-duckdb-is-built-with-zig-and-its-own-c-runtime-with-exceptions.md) | DuckDB is built with zig and its own C++ runtime with exceptions | Decided. Amended by D13 and D14 |
 | [D4](D004-each-connector-owns-one-module-and-one-database-in-memory.md) | Each connector owns one module and one database in memory | Proposed. Amended by D12 |
 | [D5](D005-the-browser-tests-run-in-chrome-with-chromedp-from-the-test-module.md) | The browser tests run in Chrome with chromedp from the test module | Decided |
 | [D6](D006-tinygo-is-tested-and-not-required.md) | TinyGo is tested and not required | Proposed |
@@ -29,3 +29,4 @@ wrong, and it prints the row to add.
 | [D11](D011-one-call-returns-a-chunk-of-rows.md) | One call returns a chunk of rows | Proposed |
 | [D12](D012-a-loader-and-a-saver-connect-a-database-to-a-file.md) | A loader and a saver connect a database to a file | Decided. Amends D4 and D10 |
 | [D13](D013-a-browser-build-fetches-the-module-and-checks-its-sha-256.md) | A browser build fetches the module and checks its SHA-256 | Decided. Amends D3 |
+| [D14](D014-the-module-links-the-sqlite-extension-of-duckdb.md) | The module links the SQLite extension of DuckDB | Decided. Amends D3 |
