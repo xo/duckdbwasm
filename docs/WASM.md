@@ -7,8 +7,8 @@ says how it is built and what it holds (D3).
 
 ## Building it
 
-You need zig, `wasm-opt` from Binaryen, CMake, Ninja, `curl`, and `sha256sum`
-or `shasum`. The module was last built with zig 0.17.1. Run the script from
+You need zig, `wasm-opt` from Binaryen, CMake, Ninja, `curl`, `unzip`,
+`sha256sum` or `shasum`, and `sha3sum` or `openssl`. The module was last built with zig 0.17.1. Run the script from
 any directory:
 
 ```bash
@@ -67,12 +67,12 @@ not match it (D13). Then run `go test ./...` and the browser tests of
 | `DISABLE_EXTENSION_LOAD=1` | The module cannot download an extension. |
 | `BUILD_EXTENSIONS`, `STATICALLY_LINK_EXTENSIONS` | `core_functions`, `json` and `parquet` are built in, and `sqlite_scanner` is linked too (D14). |
 | `DUCKDB_EXTENSION_CONFIGS` | Names `sqlite_scanner`, which is not in the source of DuckDB. `build.sh` downloads it at the commits that DuckDB pins, checks the SHA-256 of each tarball, and makes it open a file through the file system of DuckDB on `__wasi__` too (D14). |
-| `SQLITE_OS_OTHER=1`, `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION` | The SQLite of `sqlite_scanner` cannot build its unix layer for WASI. `wasm/xo_sqlite.c` gives it a default VFS that opens no file (D14). |
+| `SQLITE_OS_OTHER=1`, `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION` | `sqlite_scanner` is built with SQLite 3.55.0 in place of the 3.38.1 that it ships, which reads no schema with a `RIGHT JOIN`. That SQLite cannot build its unix layer for WASI. `wasm/xo_sqlite.c` gives it a default VFS that opens no file (D14). |
 | `ENABLE_JEMALLOC=0`, `ENABLE_BUILTIN_HTTPLIB=OFF`, `DUCKDB_CAPABILITIES=none` | Nothing here can use them. |
 | `EXPLICIT_EXCEPTIONS=1` | Exceptions stay on in every file of DuckDB. |
 | `OVERRIDE_GIT_DESCRIBE` | The release that `version()` gives. The tarball holds no git history. Without it, `version()` gives `v2.0.0-dev0`. |
 
-The module is 39 MB, 9.8 MB with gzip and 6.2 MB with brotli.
+The module is 40 MB, 9.8 MB with gzip and 6.3 MB with brotli.
 
 ## The imports
 

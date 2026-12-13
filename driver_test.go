@@ -112,7 +112,9 @@ func TestLoaderAndSaver(t *testing.T) {
 	}
 }
 
-// ordersDB is a SQLite file with one table, orders, of three rows.
+// ordersDB is a SQLite file with the table orders, of three rows, the table
+// customers, of two, and the view order_customers, which joins them with a
+// RIGHT JOIN.
 //
 //go:embed testdata/orders.db
 var ordersDB []byte
@@ -134,6 +136,11 @@ func TestSQLiteFileOpensReadOnly(t *testing.T) {
 	var total float64
 	if err := db.QueryRowContext(ctx, `SELECT count(*), sum(total) FROM orders`).Scan(&n, &total); err != nil || n != 3 || total != 49.75 {
 		t.Fatalf("expected 3 orders and 49.75, got %d, %v and %v", n, total, err)
+	}
+	// SQLite before 3.39 cannot read a schema with a RIGHT JOIN, such as the
+	// one of the view order_customers.
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM order_customers WHERE name IS NULL`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("expected 1 order with no customer in the view, got %d and %v", n, err)
 	}
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_scan('/orders.db', 'orders')`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("expected 3 rows from sqlite_scan, got %d and %v", n, err)

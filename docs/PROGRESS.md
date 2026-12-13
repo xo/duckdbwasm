@@ -24,6 +24,10 @@ Where the work stands, so that a session that ended can resume.
 - 2026-12-13: The module links `sqlite_scanner`, so DuckDB opens a SQLite
   file that the loader gives, read only (D14). The `usql` session asked for
   it for the demo. It adds 1.9 MB, and 0.7 MB with gzip.
+- 2026-12-13: v0.3.0 failed on the `northwind.db` of the demo, because
+  the SQLite that the extension ships, 3.38.1, reads no schema with a
+  `RIGHT JOIN`. The extension is now built with SQLite 3.55.0 (D14). The
+  demo file opens, and counts 830 orders, as DuckDB does on a computer.
 
 ## Not done
 

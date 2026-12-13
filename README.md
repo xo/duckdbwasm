@@ -44,7 +44,7 @@ on any computer. It is slow, and it is not meant for production. For DuckDB in
 a Go program outside a browser, use [`duckdb-go`][duckdb-go].
 
 The module holds the extensions `core_functions`, `json`, `parquet` and
-`sqlite_scanner`. It is 39 MB, and 9.8 MB with gzip. With the loader of
+`sqlite_scanner`. It is 40 MB, and 9.8 MB with gzip. With the loader of
 [Using](#using), DuckDB opens a SQLite file read only, as it does on a
 computer (D14).
 

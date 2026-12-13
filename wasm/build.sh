@@ -33,6 +33,14 @@ SQLITE_EXT_SHA256=833acb8115e0e95fa06f6a186f1529f8ac5c9744b4e0ee4453c770cc4307c7
 CONNECTOR_COMMIT=c305670b5729cc6dbda8d395eeb63b4d1487c064
 CONNECTOR_SHA256=34ec9b87023960e9286ce23351c926a21efff44ae137e5a1409ad2b3c6e365cf
 
+# The SQLite that sqlite_scanner is built with, in place of the 3.38.1 that
+# it ships. That release cannot read a file whose schema has a RIGHT or FULL
+# JOIN (D14). The hash is the SHA3-256 that the download page of sqlite.org
+# lists. sqlite3wasm builds the same release.
+SQLITE_VERSION=3550000
+SQLITE_YEAR=2026
+SQLITE_SHA3=d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214
+
 CACHE=${DUCKDBWASM_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/duckdbwasm}
 JOBS=${DUCKDBWASM_JOBS:-6}
 DUCKDB=$CACHE/duckdb-$DUCKDB_VERSION
@@ -82,6 +90,27 @@ if [ ! -f "$SQLITE_EXT/database-connector/CMakeLists.txt" ]; then
   sed -i.orig 's/^#if defined(__EMSCRIPTEN__)$/#if defined(__EMSCRIPTEN__) || defined(__wasi__)/' \
     "$SQLITE_EXT/src/sqlite_duckdb_vfs_cache.cpp"
   grep -q 'defined(__wasi__)' "$SQLITE_EXT/src/sqlite_duckdb_vfs_cache.cpp"
+fi
+
+# Put the SQLite release above in place of the one that sqlite_scanner ships.
+AMALGAMATION=$CACHE/sqlite-amalgamation-$SQLITE_VERSION
+if [ ! -f "$AMALGAMATION/sqlite3.c" ]; then
+  ZIP=$AMALGAMATION.zip
+  curl -fsSL -o "$ZIP" "https://sqlite.org/$SQLITE_YEAR/sqlite-amalgamation-$SQLITE_VERSION.zip"
+  # sha3sum is not on every system, and OpenSSL has SHA3-256 from 1.1.1.
+  if command -v sha3sum >/dev/null; then
+    SUM=$(sha3sum -a 256 "$ZIP" | cut -d' ' -f1)
+  else
+    SUM=$(openssl dgst -sha3-256 -r "$ZIP" | cut -d' ' -f1)
+  fi
+  if [ "$SUM" != "$SQLITE_SHA3" ]; then
+    echo "build.sh: the SHA3-256 of $ZIP is $SUM, not $SQLITE_SHA3" >&2
+    exit 1
+  fi
+  (cd "$CACHE" && unzip -oq "$ZIP")
+fi
+if ! cmp -s "$AMALGAMATION/sqlite3.c" "$SQLITE_EXT/src/sqlite/sqlite3.c"; then
+  cp "$AMALGAMATION/sqlite3.c" "$AMALGAMATION/sqlite3.h" "$SQLITE_EXT/src/sqlite/"
 fi
 
 # Build libc++, libc++abi and libunwind with exceptions, from the sources that
