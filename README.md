@@ -1,7 +1,9 @@
 <div align="center">
   <a href="#about" title="About">About</a> |
   <a href="#installing" title="Installing">Installing</a> |
+  <a href="#features" title="Features">Features</a> |
   <a href="#using" title="Using">Using</a> |
+  <a href="#dsn" title="DSN">DSN</a> |
   <a href="#how-it-works" title="How it works">How it works</a> |
   <a href="#testing" title="Testing">Testing</a> |
   <a href="#documents" title="Documents">Documents</a> |
@@ -48,6 +50,25 @@ The module holds the extensions `core_functions`, `json`, `parquet` and
 [Using](#using), DuckDB opens a SQLite file read only, as it does on a
 computer (D14).
 
+# Features
+
+The driver has these features:
+
+- Transactions. DuckDB has one isolation level, snapshot. A read-only
+  transaction refuses a statement that writes.
+- Configuration options. Each key of the DSN sets a configuration option of
+  DuckDB.
+- A loader and a saver. `SetLoader` and `SetSaver` read a database file from
+  a store, and write it back when it changed.
+- SQLite files. The loader can give a SQLite file, which DuckDB opens read
+  only.
+- JSON and Parquet. The module holds the extensions `json` and `parquet`.
+- More than one statement in a query. The arguments bind to the last one.
+- Cancellation. A context that ends stops a long statement, in a browser too.
+- The browser build. A program built with `GOOS=js GOARCH=wasm` fetches the
+  module and runs it in the WebAssembly engine of the browser.
+- TinyGo. The package builds with TinyGo.
+
 # Installing
 
 ```sh
@@ -84,12 +105,7 @@ db, err := sql.Open("duckdbwasm", "")
 ```
 
 Every database is in memory, and every connection of one `sql.DB` uses the
-same database. The data source name can start with the scheme `duckdbwasm:`
-and a name. Each key of the query is a configuration option of DuckDB:
-
-```text
-duckdbwasm:tutorial?default_order=desc
-```
+same database. The [DSN](#dsn) section has the keys.
 
 Placeholders are `?` or `$1`. A query can hold more than one statement. The
 statements before the last one run with no arguments, and the arguments bind
@@ -122,6 +138,39 @@ A context with a deadline stops a long statement, in a browser too. Do not
 open the first connection from a function that JavaScript calls, such as an
 event handler, because it waits for the browser to fetch and compile the
 module.
+
+# DSN
+
+A DSN (data source name) has this form:
+
+```text
+[duckdbwasm:][name][?key=value&...]
+```
+
+The scheme `duckdbwasm:` is optional. The name is optional too. When a loader
+is set, the name names the file that the loader gives. Without a loader, the
+name names nothing.
+
+Each key of the query is a [configuration option][duckdb-config] of DuckDB,
+and the database opens with it. These are some keys that the module accepts:
+
+| Key | Value | Default |
+| --- | --- | --- |
+| `default_order` | The order of `ORDER BY` with no direction, `asc` or `desc` | `asc` |
+| `default_null_order` | Where `NULL` sorts, such as `nulls_first` or `nulls_last` | `nulls_last` |
+| `memory_limit` | The most memory that DuckDB uses, such as `256MB` | 3.1 GiB in this module |
+| `enable_external_access` | `false` stops DuckDB from reading and writing files | `true` |
+
+A key can appear only once, and a key that repeats is an error,
+`ErrRepeatedKey`. DuckDB refuses a key that it does not know when the first
+connection opens. A key that needs an extension that the module does not
+hold, such as `TimeZone`, fails too. For example:
+
+```text
+duckdbwasm:tutorial?default_order=desc&memory_limit=256MB
+```
+
+`ParseDSN` returns a `Config`, and `FormatDSN` writes one back.
 
 # How it works
 
@@ -190,6 +239,7 @@ questions on [Discord][discord].
 
 [duckdb]: https://duckdb.org
 [duckdb-go]: https://github.com/duckdb/duckdb-go
+[duckdb-config]: https://duckdb.org/docs/stable/configuration/overview "DuckDB configuration"
 [duckdb-wasm]: https://github.com/duckdb/duckdb-wasm
 [zig]: https://ziglang.org
 [wazero]: https://wazero.io
