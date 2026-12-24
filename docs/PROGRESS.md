@@ -32,10 +32,11 @@ Where the work stands, so that a session that ended can resume.
 - 2026-12-16: v0.3.2 is released. It changes only the README, which gained the
   features and the keys of the DSN for the site of `dbimp`.
 - 2026-12-25: `TestDeadlineStopsAStatement` failed under `-race` on a slow
-  computer. Its query collected a million rows before the join, and DuckDB does
-  not stop in that time. The query now collects 1000 rows, and it stops in less
-  than a second. v0.3.3 has this change, and the driver is the same as in
-  v0.3.2.
+  computer. A deadline does not stop DuckDB while it prepares a statement, and
+  the first one takes 4 seconds or more there. The test now prepares the
+  statement first, and measures only the run. v0.3.3 changed the query in place
+  of that, which did not fix the test, and its release notes give the wrong
+  reason. The driver of v0.3.3 is the same as in v0.3.2.
 - `usql` links the driver only with the tag `duckdbwasm`, and only for
   `GOOS=js`. It never links the wazero build.
 

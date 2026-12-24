@@ -139,7 +139,8 @@ pending API of DuckDB. Between two tasks they read the watch, which holds the
 id of the connection and the deadline. The statement stops if its deadline
 passed, or if `xo_interrupted` says that it is canceled. The deadline is in
 the memory of the module, and the module reads the clock itself, so a deadline
-works in a browser too.
+works in a browser too. Nothing stops DuckDB while it prepares a statement, so
+a deadline that passes in that time takes effect when the statement runs.
 
 A browser runs one thing at a time, and nothing can set the flag of a
 cancellation while DuckDB runs. A context with a deadline stops a statement

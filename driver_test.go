@@ -340,14 +340,19 @@ func TestDeadlineStopsAStatement(t *testing.T) {
 	if err := db.PingContext(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	// A deadline does not stop DuckDB while it prepares a statement. The first
+	// one takes 4 seconds or more under -race, so it is not part of the time
+	// that the test measures.
+	stmt, err := db.PrepareContext(t.Context(), `SELECT count(*) FROM range(1000000) a, range(1000000) b`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stmt.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
 	start := time.Now()
 	var n int64
-	// The module reads the clock between two tasks of DuckDB. DuckDB collects
-	// the rows of b before it joins, and it does not stop in that time. So b is
-	// small, and a makes the statement long.
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM range(1000000000) a, range(1000) b`).Scan(&n)
+	err = stmt.QueryRowContext(ctx).Scan(&n)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected the deadline error, got %v and %d", err, n)
 	}
