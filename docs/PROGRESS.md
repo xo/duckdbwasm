@@ -28,6 +28,11 @@ Where the work stands, so that a session that ended can resume.
   the SQLite that the extension ships, 3.38.1, reads no schema with a
   `RIGHT JOIN`. The extension is now built with SQLite 3.55.0 (D14). The
   demo file opens, and counts 830 orders, as DuckDB does on a computer.
+  v0.3.1 has this change.
+- 2026-12-16: v0.3.2 is released. It changes only the README, which gained the
+  features and the keys of the DSN for the site of `dbimp`.
+- `usql` links the driver only with the tag `duckdbwasm`, and only for
+  `GOOS=js`. It never links the wazero build.
 
 ## Not done
 

@@ -7,8 +7,6 @@ decide an open question on your own. Ask the maintainers.
 
 - Whether the driver imports `github.com/xo/dbimp` for its option type, its
   value kinds and its contract tests, as the other `xo` drivers do (D7).
-- Whether `usql` links the wazero build at all, or only the browser build
-  under a build constraint. That is a decision for `usql`.
 - Whether the browser runs DuckDB in a Worker. A long statement blocks the
   page while it runs, and only a Worker avoids that.
 - Whether the module keeps `parquet`, which is a large part of its 37 MB, and
