@@ -53,9 +53,10 @@ Where the work stands, so that a session that ended can resume.
   A module built with `-wasm-use-legacy-eh=true` gets further, and then fails
   its SSA check. The smallest module that fails holds a `try` whose
   `catch_all` does `rethrow`, inside a `catch` of a tag. C++ emits that for
-  each handler with cleanup code. The fix is goccy/wasm2go#153. With it, the
-  translation gets past that function, and then needs more than 10 GB of
-  memory, so it did not finish here.
+  each handler with cleanup code. The fix is goccy/wasm2go#153, which wasm2go
+  v0.9.1 has, from 2026-12-23. With the fix, the translation gets past that
+  function, and then needs more than 10 GB of memory, so it did not finish
+  here. Nobody tried v0.9.1 on the module yet.
 - On wazero, the driver is 44 to 290 times slower than `duckdb-go` with one
   thread, on an AMD Ryzen 9 9950X. Opening a database takes 1.3 s against
   13 ms, a sum over a million rows takes 230 ms against 0.9 ms, and a scan of
