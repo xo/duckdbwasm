@@ -331,10 +331,8 @@ func TestErrorCarriesTheKind(t *testing.T) {
 	}
 }
 
-// TestDeadlineStopsAStatement is not parallel, because it measures how long a
-// statement runs after its deadline. Under -race, the parallel tests slow the
-// module down, and the statement then stops too late.
 func TestDeadlineStopsAStatement(t *testing.T) {
+	t.Parallel()
 	db := openDB(t, "")
 	db.SetMaxOpenConns(1)
 	// The first connection instantiates the module, which is slow under
@@ -346,7 +344,10 @@ func TestDeadlineStopsAStatement(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	var n int64
-	err := db.QueryRowContext(ctx, `SELECT count(*) FROM range(1000000) a, range(1000000) b`).Scan(&n)
+	// The module reads the clock between two tasks of DuckDB. DuckDB collects
+	// the rows of b before it joins, and it does not stop in that time. So b is
+	// small, and a makes the statement long.
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM range(1000000000) a, range(1000) b`).Scan(&n)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected the deadline error, got %v and %d", err, n)
 	}

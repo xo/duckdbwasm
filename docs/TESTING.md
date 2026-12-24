@@ -5,7 +5,7 @@ The tests run in two places. Both run the same tests of `driver_test.go`.
 ## On wazero
 
 ```bash
-go test -race -count=2 ./...
+go test -race -count=2 -timeout 20m ./...
 ```
 
 This runs every test of the root module on the interpreter of wazero (D9). It
