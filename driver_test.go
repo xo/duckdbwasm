@@ -331,8 +331,10 @@ func TestErrorCarriesTheKind(t *testing.T) {
 	}
 }
 
+// TestDeadlineStopsAStatement is not parallel, because it measures how long a
+// statement runs after its deadline. Under -race, the parallel tests slow the
+// module down, and the statement then stops too late.
 func TestDeadlineStopsAStatement(t *testing.T) {
-	t.Parallel()
 	db := openDB(t, "")
 	db.SetMaxOpenConns(1)
 	// The first connection instantiates the module, which is slow under

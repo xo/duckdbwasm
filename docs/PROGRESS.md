@@ -31,6 +31,9 @@ Where the work stands, so that a session that ended can resume.
   v0.3.1 has this change.
 - 2026-12-16: v0.3.2 is released. It changes only the README, which gained the
   features and the keys of the DSN for the site of `dbimp`.
+- 2026-12-25: `TestDeadlineStopsAStatement` runs alone. Under `-race`, the
+  parallel tests slowed it down, and it failed on a slower computer. v0.3.3 has
+  this change, and the driver is the same as in v0.3.2.
 - `usql` links the driver only with the tag `duckdbwasm`, and only for
   `GOOS=js`. It never links the wazero build.
 
