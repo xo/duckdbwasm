@@ -1,0 +1,34 @@
+# Publishes a release on GitHub when a version tag is pushed. The message of the
+# tag is the text of the release, so the tag must be an annotated tag. Run the
+# workflow by hand to publish a tag that has no release yet.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to publish, which must exist
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish the release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Publish
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The checkout can replace an annotated tag with its commit.
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          test "$(git cat-file -t "refs/tags/$TAG")" = tag
+          gh release create "$TAG" --verify-tag --notes-from-tag

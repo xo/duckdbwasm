@@ -47,3 +47,18 @@ npx skills@1.7.0 add AminBlg/SimpleEnglish --skill simple-english --agent codex 
 ```
 
 `TestSkillsAreCopies` fails on a link, and when the two folders differ.
+
+## Releasing
+
+A maintainer releases a version with an annotated tag. The workflow
+`.github/workflows/release.yml` starts when the tag reaches GitHub, and it
+publishes a release with the message of the tag as its text. Write the text to a
+file outside the repository, and then make the tag and push it:
+
+```bash
+git tag -a --cleanup=whitespace -F notes.md v1.2.3
+git push origin v1.2.3
+```
+
+`--cleanup=whitespace` keeps the headings, because git otherwise drops each line
+that starts with `#`.
