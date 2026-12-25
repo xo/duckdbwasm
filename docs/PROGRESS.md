@@ -49,7 +49,9 @@ Where the work stands, so that a session that ended can resume.
 - The compiler of wazero v1.12.0 runs exceptions wrong. A query that throws
   inside the binder of DuckDB frees a bad pointer and traps. The interpreter
   of wazero runs the same module correctly, and starts in about 2 seconds,
-  against 9 seconds for the compiler (D9).
+  against 9 seconds for the compiler (D9). wazero has the report,
+  wazero/wazero#2503, and the fix, wazero/wazero#2504, but no release has the
+  fix.
 - The first build of DuckDB with 12 jobs used over 10 GB of memory and was
   stopped. `build.sh` runs 6.
 - In Chrome, a count over a cross join of 10 billion rows takes under a

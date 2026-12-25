@@ -19,5 +19,19 @@ of a query matters less than the start.
 
 ## Rejected
 
-- The compiler, until wazero fixes the fault. A small module that shows the
-  fault is still to be sent to wazero. `docs/BACKLOG.md` holds it.
+- The compiler, until a release of wazero has the fix. The fault is
+  wazero/wazero#2503, which another user of DuckDB reported, and
+  wazero/wazero#2504 fixed it on 2026-06-24, after v1.12.0.
+
+## What a test of the fix showed
+
+On 2026-12-25, the tests ran on the compiler. With v1.12.0,
+`TestErrorCarriesTheKind` and `TestSQLiteFileOpensReadOnly` failed with traps.
+With the commit 403749ff of wazero, both passed.
+
+The compiler is still slower for these tests. The interpreter runs the whole
+suite in 22 seconds. With the compiler, each of the two tests takes about two
+minutes alone. To compile the module takes about 80 seconds of that. The copy of
+the stack at each `try_table` takes about 30 seconds, and wazero/wazero#2573
+describes that copy. wazero/wazero#2522 is open too. It is a use of freed memory
+when a module keeps an exception.

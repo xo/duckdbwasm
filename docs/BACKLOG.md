@@ -22,9 +22,9 @@ decide an open question on your own. Ask the maintainers.
   `memfs` of a database that the loader gave (D12, D14). The maintainers do
   not need it for `usql`. The module then calls Go while a statement runs, and
   in a browser a loader that waits on a promise blocks forever.
-- Report to wazero that its compiler runs the exceptions of the module wrong,
-  with a small module that shows it (D9). When it is fixed, the tests can use
-  the compiler.
+- Try the compiler of wazero for the tests again, when a release of wazero has
+  the fix of wazero/wazero#2504. Read D9 first. The compiler must also become
+  faster, and wazero/wazero#2522, a use of freed memory, must be closed.
 - Named arguments. DuckDB takes `$name`, and `CheckNamedValue` refuses a name.
 - `read_csv`, `read_parquet` and `COPY` on files of the program. `memfs` of
   D12 serves only a database that the loader gives, and a database in memory
