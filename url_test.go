@@ -70,6 +70,7 @@ func TestURLReadsAFile(t *testing.T) {
 		{"parquet", `read_parquet('URL/rows.parquet')`, "3 row 3"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			var got string
 			q := `SELECT count(*) || ' ' || max(b) FROM ` + strings.ReplaceAll(tt.from, "URL", url)
 			if err := db.QueryRowContext(t.Context(), q).Scan(&got); err != nil {
@@ -131,6 +132,7 @@ func TestURLErrors(t *testing.T) {
 		{"a write", `COPY (SELECT 1) TO '` + url + `/new.csv'`, duckdbwasm.ErrNotImplemented, []string{url + "/new.csv", "a URL is read only"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := db.ExecContext(t.Context(), tt.query)
 			if !errors.Is(err, tt.kind) {
 				t.Fatalf("expected the kind %v, got %v", tt.kind, err)
