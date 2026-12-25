@@ -3,6 +3,7 @@ package test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -32,11 +34,53 @@ func TestBrowser(t *testing.T) {
 	build(t, "..", "test.wasm", "go", "test", "-c", "-o", filepath.Join(dir, "test.wasm"), "github.com/xo/duckdbwasm")
 	copyFile(t, filepath.Join(goroot(t, "go"), "lib", "wasm", "wasm_exec.js"), filepath.Join(dir, "wasm_exec.js"))
 	copyFile(t, filepath.Join("testdata", "index.html"), filepath.Join(dir, "index.html"))
+	copyFile(t, filepath.Join("testdata", "worker.js"), filepath.Join(dir, "worker.js"))
 	copyFile(t, filepath.Join("..", "wasm", "duckdb.wasm"), filepath.Join(dir, "duckdb.wasm"))
-	args := []string{"-test.v", "-test.run", "^(" + strings.Join(driverTests(t), "|") + ")$"}
-	if code := runPage(t, chrome, dir, "test.wasm", args, true); code != 0 {
-		t.Errorf("the tests exited with %d", code)
+	servers := []string{"-web-url=" + webServer(t, true), "-closed-url=" + webServer(t, false)}
+	run := func(tests ...string) []string {
+		return append([]string{"-test.v", "-test.run", "^(" + strings.Join(tests, "|") + ")$"}, servers...)
 	}
+	urlTests := rootTests(t, "url_test.go")
+	t.Run("page", func(t *testing.T) {
+		// The main thread of a page has no time limit for a download.
+		args := append(run(append(rootTests(t, "driver_test.go"), urlTests...)...), "-test.skip", "^TestURLStopsAtTheDeadline$")
+		if code := runPage(t, chrome, dir, "test.wasm", args, true, false); code != 0 {
+			t.Errorf("the tests exited with %d", code)
+		}
+	})
+	// A Worker downloads a file in another way than a page (D15).
+	t.Run("worker", func(t *testing.T) {
+		if code := runPage(t, chrome, dir, "test.wasm", run(urlTests...), true, true); code != 0 {
+			t.Errorf("the tests exited with %d", code)
+		}
+	})
+}
+
+// webServer returns the URL of the server that url_test.go of the root package
+// describes. If open is true, it lets a web page of another server read it.
+func webServer(t *testing.T, open bool) string {
+	t.Helper()
+	var count atomic.Int64
+	mux := http.NewServeMux()
+	mux.Handle("/", http.FileServer(http.Dir(filepath.Join("..", "testdata", "web"))))
+	mux.HandleFunc("/count", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = fmt.Fprintf(w, "n\n%d\n", count.Add(1))
+	})
+	mux.HandleFunc("/slow", func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(30 * time.Second):
+		}
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if open {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // demoOutput is what cmd/demo prints for its script.
@@ -68,7 +112,7 @@ func TestDemo(t *testing.T) {
 			copyFile(t, filepath.Join("testdata", "index.html"), filepath.Join(dir, "index.html"))
 			copyFile(t, filepath.Join("..", "wasm", "duckdb.wasm"), filepath.Join(dir, "duckdb.wasm"))
 			var output strings.Builder
-			code := runPage(t, chrome, dir, "demo.wasm", nil, false, &output)
+			code := runPage(t, chrome, dir, "demo.wasm", nil, false, false, &output)
 			if code != 0 {
 				t.Fatalf("the demo exited with %d:\n%s", code, output.String())
 			}
@@ -88,7 +132,7 @@ func TestDemoWithoutTheModule(t *testing.T) {
 	copyFile(t, filepath.Join(goroot(t, "go"), "lib", "wasm", "wasm_exec.js"), filepath.Join(dir, "wasm_exec.js"))
 	copyFile(t, filepath.Join("testdata", "index.html"), filepath.Join(dir, "index.html"))
 	var output strings.Builder
-	if code := runPage(t, chrome, dir, "demo.wasm", nil, false, &output); code == 0 {
+	if code := runPage(t, chrome, dir, "demo.wasm", nil, false, false, &output); code == 0 {
 		t.Fatalf("expected the demo to fail, and it exited with 0:\n%s", output.String())
 	}
 	const want = "fetching the module from duckdb.wasm: status 404"
@@ -97,12 +141,13 @@ func TestDemoWithoutTheModule(t *testing.T) {
 	}
 }
 
-// driverTests returns the names of the tests in driver_test.go of the root
-// package. The other tests of the root read the repository, which a browser
-// cannot reach.
-func driverTests(t *testing.T) []string {
+// rootTests returns the names of the tests in the file name of the root
+// package. The tests of driver_test.go and url_test.go run in a browser. The
+// others read the repository, which a browser cannot reach, or cancel a
+// statement.
+func rootTests(t *testing.T, name string) []string {
 	t.Helper()
-	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "driver_test.go"), nil, parser.SkipObjectResolution)
+	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", name), nil, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +158,7 @@ func driverTests(t *testing.T) []string {
 		}
 	}
 	if len(names) == 0 {
-		t.Fatal("driver_test.go holds no test")
+		t.Fatalf("%s holds no test", name)
 	}
 	return names
 }
@@ -176,10 +221,11 @@ var failLine = regexp.MustCompile(`^\s*--- FAIL|^FAIL|^panic:`)
 
 // runPage serves dir, opens index.html in Chrome with args for the Go
 // program wasm, waits for the program to exit and returns its exit code. If
+// worker is true, the program runs in a Worker and not on the page. If
 // verbose is true, it logs each line of the output and reports each line of
 // go test output that names a failure. Each line also goes to every writer
 // in to.
-func runPage(t *testing.T, chrome, dir, wasm string, args []string, verbose bool, to ...io.Writer) int {
+func runPage(t *testing.T, chrome, dir, wasm string, args []string, verbose, worker bool, to ...io.Writer) int {
 	t.Helper()
 	srv := httptest.NewServer(http.FileServer(http.Dir(dir)))
 	defer srv.Close()
@@ -188,6 +234,9 @@ func runPage(t *testing.T, chrome, dir, wasm string, args []string, verbose bool
 		t.Fatal(err)
 	}
 	page := srv.URL + "/index.html?wasm=" + url.QueryEscape(wasm) + "&args=" + url.QueryEscape(string(argv))
+	if worker {
+		page += "&worker=1"
+	}
 
 	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome))
 	actx, cancel := chromedp.NewExecAllocator(t.Context(), opts...)

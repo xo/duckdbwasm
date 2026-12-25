@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -16,7 +17,7 @@ import (
 // build embeds the module and checks it at the first open, so every test
 // fails when the two do not match. A browser build checks the module that it
 // fetches (D13).
-const moduleSHA256 = "d98c5dbf4ecdecb3e70070d0adadc59236470145cce0a656ff3523304528ee91"
+const moduleSHA256 = "1e2ed81ccdaae4793b4119acbd50ee4961d65fdda3c4b1ef3ac98485c9f98e10"
 
 // moduleURL is the URL that a browser build fetches the module from.
 var moduleURL struct {
@@ -192,7 +193,14 @@ func (mod *module) run(ctx context.Context, f fn, args ...uint32) error {
 			return err
 		}
 	}
-	return mod.lastError(ctx)
+	err = mod.lastError(ctx)
+	// A download stops at the deadline of the statement (D15).
+	if errors.Is(err, ErrHTTP) {
+		if ctxErr := stopped(ctx); ctxErr != nil {
+			return ctxErr
+		}
+	}
+	return err
 }
 
 // alloc copies b into memory that the caller frees with free. A string gets

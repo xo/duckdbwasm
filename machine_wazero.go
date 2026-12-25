@@ -6,8 +6,12 @@ import (
 	"context"
 	"crypto/rand"
 	_ "embed"
+	"errors"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -42,6 +46,10 @@ var engine struct {
 	// machines maps an instance to the function that tells it whether a
 	// connection is canceled, for xo_interrupted.
 	machines sync.Map // api.Module to func(int32) bool
+
+	// bodies maps an instance to the body of its last xo_http_get, until
+	// xo_http_body takes it.
+	bodies sync.Map // api.Module to []byte
 }
 
 // The WASI error numbers that the host returns.
@@ -100,11 +108,69 @@ func hostEnv(ctx context.Context, rt wazero.Runtime) error {
 			stack[0] = v
 		}), []api.ValueType{api.ValueTypeI32}, []api.ValueType{api.ValueTypeI32}).
 		Export("xo_interrupted").
+		NewFunctionBuilder().
+		WithGoModuleFunction(api.GoModuleFunc(httpGet), []api.ValueType{
+			api.ValueTypeI32, api.ValueTypeI32, api.ValueTypeI32, api.ValueTypeI32,
+		}, []api.ValueType{api.ValueTypeI32}).
+		Export("xo_http_get").
+		NewFunctionBuilder().
+		WithGoModuleFunction(api.GoModuleFunc(httpBody), []api.ValueType{api.ValueTypeI32}, nil).
+		Export("xo_http_body").
 		Instantiate(ctx)
 	if err != nil {
 		return fmt.Errorf("instantiating the host functions: %w", err)
 	}
 	return nil
+}
+
+// httpGet is xo_http_get of xo.cpp (D15).
+func httpGet(ctx context.Context, mod api.Module, stack []uint64) {
+	mem := mod.Memory()
+	b, _ := mem.Read(api.DecodeU32(stack[0]), api.DecodeU32(stack[1]))
+	timeout, out := api.DecodeI32(stack[2]), api.DecodeU32(stack[3])
+	status, body, err := download(ctx, string(b), time.Duration(timeout)*time.Millisecond)
+	if err != nil {
+		status, body = 0, []byte(err.Error())
+	}
+	engine.bodies.Store(mod, body)
+	mem.WriteUint32Le(out, uint32(len(body)))
+	stack[0] = api.EncodeI32(int32(status))
+}
+
+// httpBody is xo_http_body of xo.cpp.
+func httpBody(_ context.Context, mod api.Module, stack []uint64) {
+	v, _ := engine.bodies.LoadAndDelete(mod)
+	if body, ok := v.([]byte); ok {
+		mod.Memory().Write(api.DecodeU32(stack[0]), body)
+	}
+}
+
+// download gets the URL location and returns the status and the body. A
+// timeout of 0 is none.
+func download(ctx context.Context, location string, timeout time.Duration) (int, []byte, error) {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location, http.NoBody)
+	if err != nil {
+		return 0, nil, fmt.Errorf("making the request: %w", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		// The error of DuckDB names the URL already.
+		if e, ok := errors.AsType[*url.Error](err); ok {
+			err = e.Err
+		}
+		return 0, nil, fmt.Errorf("sending the request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return 0, nil, fmt.Errorf("reading the body: %w", err)
+	}
+	return resp.StatusCode, body, nil
 }
 
 // hostWASI instantiates the WASI functions that the module imports (D10). The
@@ -261,5 +327,6 @@ func (m *machine) write(ptr uint32, b []byte) {
 // close frees the instance and its memory.
 func (m *machine) close(ctx context.Context) error {
 	engine.machines.Delete(m.mod)
+	engine.bodies.Delete(m.mod)
 	return m.mod.Close(ctx)
 }

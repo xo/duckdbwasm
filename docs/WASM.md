@@ -68,7 +68,7 @@ not match it (D13). Then run `go test ./...` and the browser tests of
 | `BUILD_EXTENSIONS`, `STATICALLY_LINK_EXTENSIONS` | `core_functions`, `json` and `parquet` are built in, and `sqlite_scanner` is linked too (D14). |
 | `DUCKDB_EXTENSION_CONFIGS` | Names `sqlite_scanner`, which is not in the source of DuckDB. `build.sh` downloads it at the commits that DuckDB pins, checks the SHA-256 of each tarball, and makes it open a file through the file system of DuckDB on `__wasi__` too (D14). |
 | `SQLITE_OS_OTHER=1`, `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION` | `sqlite_scanner` is built with SQLite 3.55.0 in place of the 3.38.1 that it ships, which reads no schema with a `RIGHT JOIN`. That SQLite cannot build its unix layer for WASI. `wasm/xo_sqlite.c` gives it a default VFS that opens no file (D14). |
-| `ENABLE_JEMALLOC=0`, `ENABLE_BUILTIN_HTTPLIB=OFF`, `DUCKDB_CAPABILITIES=none` | Nothing here can use them. |
+| `ENABLE_JEMALLOC=0`, `ENABLE_BUILTIN_HTTPLIB=OFF`, `DUCKDB_CAPABILITIES=none` | Nothing here can use them. The host downloads a URL (D15). |
 | `EXPLICIT_EXCEPTIONS=1` | Exceptions stay on in every file of DuckDB. |
 | `OVERRIDE_GIT_DESCRIBE` | The release that `version()` gives. The tarball holds no git history. Without it, `version()` gives `v2.0.0-dev0`. |
 
@@ -76,12 +76,19 @@ The module is 40 MB, 9.8 MB with gzip and 6.3 MB with brotli.
 
 ## The imports
 
-The module imports two functions from `env`.
+The module imports four functions from `env`.
 
 | Import | Type | wazero | Browser |
 | --- | --- | --- | --- |
 | `xo_now` | `() -> f64` | milliseconds since the Unix epoch | `Date.now` |
 | `xo_interrupted` | `(i32) -> i32` | whether the statement of a connection is canceled | always 0 |
+| `xo_http_get` | `(i32, i32, i32, i32) -> i32` | downloads a URL with `net/http` | downloads it with a synchronous `XMLHttpRequest` |
+| `xo_http_body` | `(i32) -> ()` | copies the body into the module | the same |
+
+`xo_http_get(url, len, timeout, out)` returns the HTTP status and writes the
+length of the body. The host keeps the body until `xo_http_body(buf)`. A status
+of 0 means that there is no answer, and the body is then the reason. The
+timeout is in milliseconds, and 0 is none (D15).
 
 It also imports the functions of `wasi_snapshot_preview1` that the C library
 calls (D10). Both machines read the list from the module and give each one.
@@ -139,7 +146,8 @@ pending API of DuckDB. Between two tasks they read the watch, which holds the
 id of the connection and the deadline. The statement stops if its deadline
 passed, or if `xo_interrupted` says that it is canceled. The deadline is in
 the memory of the module, and the module reads the clock itself, so a deadline
-works in a browser too. Nothing stops DuckDB while it prepares a statement, so
+works in a browser too. A download stops at the deadline too, but not on the
+main thread of a page (D15). Nothing else stops DuckDB while it prepares a statement, so
 a deadline that passes in that time takes effect when the statement runs.
 
 A browser runs one thing at a time, and nothing can set the flag of a

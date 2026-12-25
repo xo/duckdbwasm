@@ -1,6 +1,6 @@
 # D10. The module gets a small WASI host with no files
 
-Status: Proposed. Amended by D12.
+Status: Proposed. Amended by D12 and D15.
 
 The C library of the module is the one of WASI that zig ships, so the module
 imports functions from `wasi_snapshot_preview1`. Each machine gives the module

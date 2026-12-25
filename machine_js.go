@@ -52,6 +52,47 @@ const known = {
   fd_prestat_get: () => badf,
   proc_exit: (code) => { throw new Error("duckdbwasm: the module exited with code " + code); },
 };
+const encode = (s) => new TextEncoder().encode(s);
+// get downloads url and returns the status and the body. The status is 0 when
+// there is no answer, and the body is then the reason. DuckDB waits for the
+// answer, so the request is synchronous.
+const get = (url, timeout) => {
+  if (typeof XMLHttpRequest === "undefined") return [0, encode("this host has no XMLHttpRequest")];
+  const xhr = new XMLHttpRequest();
+  try {
+    xhr.open("GET", url, false);
+  } catch {
+    return [0, encode("the URL is not valid")];
+  }
+  let binary = true;
+  try {
+    xhr.responseType = "arraybuffer";
+    xhr.timeout = timeout;
+  } catch {
+    // The main thread of a page refuses both for a synchronous request. This
+    // character set keeps each byte: 0x80 to 0xff become U+F780 to U+F7FF.
+    binary = false;
+    xhr.overrideMimeType("text/plain; charset=x-user-defined");
+  }
+  try {
+    xhr.send();
+  } catch (e) {
+    if (e.name === "TimeoutError") return [0, encode("the server did not answer before the deadline")];
+  }
+  if (xhr.status === 0) {
+    return [0, encode("the server did not answer, or it does not allow requests from a web page (CORS)")];
+  }
+  if (binary) return [xhr.status, new Uint8Array(xhr.response || 0)];
+  const s = xhr.responseText, b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    // A byte order mark overrides the character set, so s is the real text.
+    if (c > 0x7f && (c < 0xf780 || c > 0xf7ff)) return [xhr.status, encode(s)];
+    b[i] = c;
+  }
+  return [xhr.status, b];
+};
+let body = new Uint8Array(0);
 const wasi = {};
 for (const imp of WebAssembly.Module.imports(module)) {
   if (imp.module === "wasi_snapshot_preview1" && imp.kind === "function") {
@@ -63,6 +104,16 @@ return {
     xo_now: Date.now,
     // Nothing can cancel a statement while it runs in a browser.
     xo_interrupted: () => 0,
+    xo_http_get: (url, n, timeout, out) => {
+      let status;
+      [status, body] = get(new TextDecoder().decode(new Uint8Array(memory().buffer, url, n)), timeout);
+      view().setUint32(out, body.length, true);
+      return status;
+    },
+    xo_http_body: (ptr) => {
+      new Uint8Array(memory().buffer).set(body, ptr >>> 0);
+      body = new Uint8Array(0);
+    },
   },
   wasi_snapshot_preview1: wasi,
 };

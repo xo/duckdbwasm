@@ -63,6 +63,8 @@ The driver has these features:
 - SQLite files. The loader can give a SQLite file, which DuckDB opens read
   only.
 - JSON and Parquet. The module holds the extensions `json` and `parquet`.
+- Files on the web. `read_csv`, `read_json` and `read_parquet` read an
+  `http://` or `https://` URL, in a browser too.
 - More than one statement in a query. The arguments bind to the last one.
 - Cancellation. A context that ends stops a long statement, in a browser too.
 - The browser build. A program built with `GOOS=js GOARCH=wasm` fetches the
@@ -130,6 +132,18 @@ duckdbwasm.SetSaver(func(ctx context.Context, name string, data []byte) error {
 })
 ```
 
+A query can read a file from a URL that starts with `http://` or `https://`.
+The driver downloads the whole file once for each statement (D15):
+
+```sql
+SELECT count(*) FROM read_csv('https://example.com/data.csv');
+```
+
+In a browser, the server of the file must allow requests from a web page, with
+the header `Access-Control-Allow-Origin` (CORS). A page on `https` cannot read
+an `http` URL. Run the program in a Worker, because a download blocks the main
+thread of a page, and a deadline does not stop it there.
+
 `Conn.AutoCommit` says whether the connection is outside a transaction, and
 `Conn.Version` returns the release of DuckDB. Reach them through
 `sql.Conn.Raw`.
@@ -159,7 +173,7 @@ and the database opens with it. These are some keys that the module accepts:
 | `default_order` | The order of `ORDER BY` with no direction, `asc` or `desc` | `asc` |
 | `default_null_order` | Where `NULL` sorts, such as `nulls_first` or `nulls_last` | `nulls_last` |
 | `memory_limit` | The most memory that DuckDB uses, such as `256MB` | 3.1 GiB in this module |
-| `enable_external_access` | `false` stops DuckDB from reading and writing files | `true` |
+| `enable_external_access` | `false` stops DuckDB from reading and writing files, and from reading URLs | `true` |
 
 A key can appear only once, and a key that repeats is an error,
 `ErrRepeatedKey`. DuckDB refuses a key that it does not know when the first
@@ -177,7 +191,7 @@ duckdbwasm:tutorial?default_order=desc&memory_limit=256MB
 `wasm/duckdb.wasm` is DuckDB with a small C++ layer, `wasm/xo.cpp`, over the C
 API of DuckDB. zig builds it with the standard exception instructions of
 WebAssembly, which every current browser and wazero run. The module imports
-two functions of `xo.cpp` and the WASI functions of the C library. The driver
+four functions of its own and the WASI functions of the C library. The driver
 gives these from Go on wazero and from JavaScript in a browser. The WASI host
 gives no files. A database that the loader gives is a file in a file system
 in memory inside `xo.cpp` (D12).
@@ -212,7 +226,7 @@ and by TinyGo in Chrome. [`docs/TESTING.md`](docs/TESTING.md) has the details.
 | Find work that is known and not done | [`docs/BACKLOG.md`](docs/BACKLOG.md) |
 | See where the work stands | [`docs/PROGRESS.md`](docs/PROGRESS.md) |
 
-There are 14 decisions so far.
+There are 15 decisions so far.
 
 # Related projects
 

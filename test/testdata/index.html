@@ -12,8 +12,26 @@ console.log = (...args) => {
   window.output.push(args.join(" "));
   log(...args);
 };
+// With worker in the query, worker.js runs the program in a Worker.
+const inWorker = () => new Promise((resolve, reject) => {
+  const worker = new Worker("worker.js" + location.search);
+  worker.onerror = (e) => reject(new Error(e.message));
+  worker.onmessage = ({ data }) => {
+    if (data.line !== undefined) {
+      console.log(data.line);
+      return;
+    }
+    window.exitCode = data.code;
+    resolve();
+  };
+});
 (async () => {
   try {
+    if (new URLSearchParams(location.search).has("worker")) {
+      await inWorker();
+      window.done = true;
+      return;
+    }
     const go = new Go();
     const params = new URLSearchParams(location.search);
     go.argv = ["test.wasm", ...(JSON.parse(params.get("args")) || [])];

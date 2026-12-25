@@ -37,6 +37,9 @@ Where the work stands, so that a session that ended can resume.
   statement first, and measures only the run. v0.3.3 changed the query in place
   of that, which did not fix the test, and its release notes give the wrong
   reason. The driver of v0.3.3 is the same as in v0.3.2.
+- 2026-12-26: DuckDB reads a file from an `http://` or `https://` URL, in a
+  browser too (D15). The `usql` session asked for it for the demo. v0.4.0 has
+  this change.
 - `usql` links the driver only with the tag `duckdbwasm`, and only for
   `GOOS=js`. It never links the wazero build.
 
